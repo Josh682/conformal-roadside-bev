@@ -81,10 +81,10 @@ Dokumen pelacak eksekusi dinamis (**Tier 3**). Setiap sesi kerja agen wajib memi
 ## Stage 5: Dual-Pane Visualizer, Local Case Study, & Production Hardening
 *Tujuan: Menyajikan dashboard visualisasi siap-sidang dan merampungkan paket eksperimen yang reproducible.*
 
-* `[ ]` **M5.1 — Offscreen Dual-Pane Visualizer (`06_demo_visualizer.py`)**
+* `[x]` **M5.1 — Offscreen Dual-Pane Visualizer (`06_demo_visualizer.py`)**
   * Implementasikan renderer kanvas BGR `1280x720` (Panel Kiri 60% `768x592` dengan letterbox/scale presisi untuk `800x600` TruckV2X & `1080p` lokal + titik kontak *bottom-center* + poligon ROI; Panel Kanan 40% Grid BEV 5m + elips $(r_X, r_Y)$ + vektor $\vec{v}$ + garis CPA berkedip; Header/Footer HUD) dengan dukungan ekspor klip MP4 terbaik (15–30 detik) dan preview `matplotlib`.
   * Referensi: `docs/DESIGN_SYSTEM.md`, `docs/ARCHITECTURE.md`
 
-* `[ ]` **M5.2 — Dukungan Studi Kasus Video Lokal Indonesia & Final Reproducibility Audit (`v1.0.0-proposal-ready`)**
+* `[x]` **M5.2 — Dukungan Studi Kasus Video Lokal Indonesia & Final Reproducibility Audit (`v1.0.0-proposal-ready`)**
   * Uji mode video statis lokal opsional ($< 500\text{ MB}$, JPO/gedung tinggi) menggunakan kalibrasi titik marka manual & ACI `feedback_mode="kalman_innovation"`, verifikasi total pemakaian SSD $\le 15\text{ GB}$ (sisa kosong $\ge 30\text{ GB}$), jalankan checklist audit penuh di `AGENTS.md`, dan kunci *annotated Git tag* `v1.0.0-proposal-ready`.
   * Referensi: `AGENTS.md`, `docs/ARCHITECTURE.md`, `docs/specs/03-uncertainty-cp-and-aci.md`
