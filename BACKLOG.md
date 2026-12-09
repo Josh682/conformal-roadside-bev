@@ -37,7 +37,7 @@ Dokumen pelacak eksekusi dinamis (**Tier 3**). Setiap sesi kerja agen wajib memi
   * Implementasikan `src/kinematics/bev_kalman.py` ($\Delta t$ aktual, *sliding window* $k=5$, penolakan *velocity spike* $> 42\text{ m/s}$ & *coasting timeout* 5 frame) dan `src/kinematics/ttc_cpa.py` (*spatial gate* $< 30\text{ m}$, guard sejajar $\|\Delta\vec{v}\| < 0.1\text{ m/s}$, objek menjauh $t_{\text{CPA}} \le 0$, akar analitik elips Minkowski $[\text{TTC}_{\min}, \text{TTC}_{\max}]$, & urutan prioritas 4-status risiko), lengkap dengan `tests/test_ttc_cpa_synth.py`.
   * Referensi: `docs/specs/02-geometry-and-kinematics.md`, `docs/DESIGN_SYSTEM.md`, `docs/specs/04-contracts-config-and-evaluation.md`
 
-* `[ ]` **M2.3 — Mesin Ketidakpastian Split CP, Distance-Adaptive CP, & Online ACI**
+* `[x]` **M2.3 — Mesin Ketidakpastian Split CP, Distance-Adaptive CP, & Online ACI**
   * Implementasikan `src/uncertainty/split_cp.py` (regresi polinomial derajat-2 $\hat{\sigma}$ + floor $0.05\text{ m}$ + penalti `is_truncated`, kuantil sampel terbatas $(n+1)$ `method="higher"`, kalibrasi marginal & elips 2D gabungan $\hat{q}_{\text{ellipse}}$, dan verifikasi `homography_sha256`) serta `src/uncertainty/online_aci.py` (lookup $O(1)$ dari `cal_scores.npz`, *bounded* $\alpha_{t+1}$, mode `supervised_gt` & `kalman_innovation`), lengkap dengan `tests/test_cp_coverage_synth.py`.
   * Referensi: `docs/specs/03-uncertainty-cp-and-aci.md`, `docs/specs/04-contracts-config-and-evaluation.md`
 
