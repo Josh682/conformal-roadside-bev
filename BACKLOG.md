@@ -55,7 +55,7 @@ Dokumen pelacak eksekusi dinamis (**Tier 3**). Setiap sesi kerja agen wajib memi
   * Implementasikan utilitas ekstraksi selektif `roadside/*_camera0.jpg` + `roadside/*.yaml` (tanpa `.pcd`, `cav/`, `tractor/`, `trailer/`), `src/data_io/truckv2x_parser.py` (konversi world CARLA $\rightarrow$ BEV horizontal RSU, koreksi offset `center` untuk `ego_trailer`, filter objek depan/FOV kamera, `timestamp_s = frame_id * 0.1`, dukungan split kronologis 30/35/35 + 30-frame buffer serta mode lintas-skenario `train/val/test`), `scripts/01_parse_dataset.py`, dan `scripts/02_calibrate_homography.py` (mendukung input YAML maupun klik titik via `matplotlib`).
   * Referensi: `docs/specs/01-data-schema-and-caching.md`, `docs/specs/02-geometry-and-kinematics.md`, `docs/specs/04-contracts-config-and-evaluation.md`, `docs/DESIGN_SYSTEM.md`
 
-* `[ ]` **M3.2 — Degradasi Cuaca In-Memory & Perception Cache Runner di Apple M1 MPS**
+* `[x]` **M3.2 — Degradasi Cuaca In-Memory & Perception Cache Runner di Apple M1 MPS**
   * Implementasikan `src/data_io/degradation.py` (`clean`, `rain`, `fog`, `night` di RAM via `albumentations`) serta `src/perception/detector_tracker.py` dan `scripts/03_run_perception_cache.py` (`yolo11n.pt`/`yolo11s.pt` + ByteTrack pada `roadside/*_camera0.jpg` `800x600`, `device="mps"`, `float32`, `stream=True`, reset tracker & `torch.mps.empty_cache()` per `sequence_id`).
   * Referensi: `docs/ARCHITECTURE.md`, `docs/specs/01-data-schema-and-caching.md`
 
