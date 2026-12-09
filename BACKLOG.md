@@ -41,7 +41,7 @@ Dokumen pelacak eksekusi dinamis (**Tier 3**). Setiap sesi kerja agen wajib memi
   * Implementasikan `src/uncertainty/split_cp.py` (regresi polinomial derajat-2 $\hat{\sigma}$ + floor $0.05\text{ m}$ + penalti `is_truncated`, kuantil sampel terbatas $(n+1)$ `method="higher"`, kalibrasi marginal & elips 2D gabungan $\hat{q}_{\text{ellipse}}$, dan verifikasi `homography_sha256`) serta `src/uncertainty/online_aci.py` (lookup $O(1)$ dari `cal_scores.npz`, *bounded* $\alpha_{t+1}$, mode `supervised_gt` & `kalman_innovation`), lengkap dengan `tests/test_cp_coverage_synth.py`.
   * Referensi: `docs/specs/03-uncertainty-cp-and-aci.md`, `docs/specs/04-contracts-config-and-evaluation.md`
 
-* `[ ]` **M2.4 — Modul Metrik Evaluasi & Rilis Tag `v0.1.0-synth-verified`**
+* `[x]` **M2.4 — Modul Metrik Evaluasi & Rilis Tag `v0.1.0-synth-verified`**
   * Implementasikan `src/evaluation/metrics.py` (MAE/RMSE per zona Near/Mid/Far, Empirical Coverage, MIW, Winkler Score, FNR, FAR, Lead Time, serta profiler latensi & Peak RAM), jalankan seluruh suite `pytest`, dan kunci *annotated Git tag* `v0.1.0-synth-verified`.
   * Referensi: `docs/ARCHITECTURE.md`, `docs/specs/04-contracts-config-and-evaluation.md`
 
