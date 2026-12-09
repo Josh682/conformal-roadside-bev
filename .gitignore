@@ -15,6 +15,12 @@ presentation_video/
 *.tmp
 .DS_Store
 
+# IDE & AI-Assisted Programming Documentation (Local Only)
+AGENTS.md
+BACKLOG.md
+MASTER_BLUEPRINT.md
+docs/
+
 # Python Bytecode, Virtual Environment, & Tool Caches
 __pycache__/
 *.py[cod]

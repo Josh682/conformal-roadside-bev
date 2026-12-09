@@ -61,10 +61,8 @@ Three core port abstractions isolate domain mathematics from hardware backends a
 
 ```text
 AURA-BEV/
-├── AGENTS.md                        # System invariants, storage caps & engineering constitution
-├── BACKLOG.md                       # Staged execution roadmap (Stages 1–5 completed)
-├── MASTER_BLUEPRINT.md              # Initial design blueprint & academic background
 ├── pyproject.toml                   # Python 3.10–3.12 dependencies, ruff & strict mypy rules
+├── README.md                        # Comprehensive technical documentation & quickstart
 ├── configs/
 │   ├── camera_truckv2x.yaml         # 800x600 RSU geometry, ROI polygon & 8 flat-road GCPs
 │   └── experiments.yaml             # Locked seed=42, split ratios, kinematics & CP/ACI params

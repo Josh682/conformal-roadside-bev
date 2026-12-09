@@ -6,7 +6,7 @@ build-backend = "hatchling.build"
 name = "conformal-roadside-bev"
 version = "0.1.0"
 description = "AURA-BEV: Adaptive Uncertainty-Aware Roadside Analytics in Bird's-Eye View"
-readme = "MASTER_BLUEPRINT.md"
+readme = "README.md"
 requires-python = ">=3.10,<3.13"
 dependencies = [
     "albumentations>=1.4.0",
