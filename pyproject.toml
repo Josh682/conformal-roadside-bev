@@ -1,0 +1,73 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "conformal-roadside-bev"
+version = "0.1.0"
+description = "AURA-BEV: Adaptive Uncertainty-Aware Roadside Analytics in Bird's-Eye View"
+readme = "MASTER_BLUEPRINT.md"
+requires-python = ">=3.10,<3.13"
+dependencies = [
+    "albumentations>=1.4.0",
+    "matplotlib>=3.8.0",
+    "numpy>=1.26.0",
+    "opencv-python-headless>=4.9.0",
+    "pandas>=2.2.0",
+    "pyarrow>=15.0.0",
+    "pyyaml>=6.0.1",
+    "scipy>=1.12.0",
+    "ultralytics>=8.3.0",
+]
+
+[dependency-groups]
+dev = [
+    "mypy>=1.10.0",
+    "pytest>=8.0.0",
+    "ruff>=0.5.0",
+    "types-PyYAML>=6.0.12",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-ra --strict-markers"
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "RUF"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["src", "scripts", "tests"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+warn_unreachable = true
+pretty = true
+
+[[tool.mypy.overrides]]
+module = [
+    "albumentations",
+    "albumentations.*",
+    "cv2",
+    "cv2.*",
+    "matplotlib",
+    "matplotlib.*",
+    "pandas",
+    "pandas.*",
+    "pyarrow",
+    "pyarrow.*",
+    "scipy",
+    "scipy.*",
+    "torch.*",
+    "ultralytics",
+    "ultralytics.*",
+]
+ignore_missing_imports = true

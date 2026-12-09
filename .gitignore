@@ -1,0 +1,26 @@
+# Dataset & Cache Besar
+data/raw/
+data/processed/*.parquet
+
+# Bobot Model Pretrained
+*.pt
+*.onnx
+*.engine
+
+# Video Output Render & File Sementara macOS / Atomic Writes
+outputs/videos/
+*.mp4
+*.avi
+*.tmp
+.DS_Store
+
+# Python Bytecode, Virtual Environment, & Tool Caches
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
