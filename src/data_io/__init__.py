@@ -2,6 +2,12 @@
 
 from __future__ import annotations
 
+from src.data_io.degradation import (
+    WeatherDegrader,
+    build_weather_transform,
+    degrade_bgr_frame,
+    degrade_rgb_frame,
+)
 from src.data_io.parquet_schema import (
     DET_CACHE_ARROW_SCHEMA,
     GT_BEV_ARROW_SCHEMA,
@@ -69,12 +75,16 @@ __all__ = [
     "TruckV2XParseResult",
     "TruckV2XParseStats",
     "TruckV2XScenarioRef",
+    "WeatherDegrader",
     "assign_chronological_splits",
     "build_det_cache_filename",
+    "build_weather_transform",
     "coerce_det_cache_table",
     "coerce_gt_bev_table",
     "compute_rsu_bev_basis",
     "correct_world_footprint_center_xy",
+    "degrade_bgr_frame",
+    "degrade_rgb_frame",
     "discover_truckv2x_scenarios",
     "extract_roadside_from_url",
     "extract_roadside_from_zip",
