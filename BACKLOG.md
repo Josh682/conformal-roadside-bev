@@ -29,11 +29,11 @@ Dokumen pelacak eksekusi dinamis (**Tier 3**). Setiap sesi kerja agen wajib memi
 ## Stage 2: Core Mathematical Domain Engine & Synthetic Verification
 *Tujuan: Mengimplementasikan seluruh rumus geometri BEV, kinematika Kalman/CPA, ketidakpastian CP/ACI, dan metrik evaluasi secara terisolasi dari GPU/UI, serta membuktikan ketiadaan silent bug lewat data sintetis.*
 
-* `[ ]` **M2.1 — Mesin Geometri Homography, Proyeksi Bottom-Center, & Hungarian Matching**
+* `[x]` **M2.1 — Mesin Geometri Homography, Proyeksi Bottom-Center, & Hungarian Matching**
   * Implementasikan `src/geometry/homography.py` (cek non-kolinearitas, RANSAC, keputusan 3-tier $e_{\text{reproj}}$, proyeksi titik *bottom-center* tanpa `warpPerspective`, *horizon guard* $w > 10^{-6}$ & $Y_{\max} = 45\text{ m}$) dan `src/geometry/matching.py` (Hungarian matching dengan *class-group check* & *gate* $3.0\text{ m}$), lengkap dengan `tests/test_homography_synth.py`.
   * Referensi: `docs/specs/02-geometry-and-kinematics.md`, `docs/specs/04-contracts-config-and-evaluation.md`
 
-* `[ ]` **M2.2 — Mesin Kinematika BEV Kalman 2D, Sliding Window, & Pairwise Minkowski CPA**
+* `[x]` **M2.2 — Mesin Kinematika BEV Kalman 2D, Sliding Window, & Pairwise Minkowski CPA**
   * Implementasikan `src/kinematics/bev_kalman.py` ($\Delta t$ aktual, *sliding window* $k=5$, penolakan *velocity spike* $> 42\text{ m/s}$ & *coasting timeout* 5 frame) dan `src/kinematics/ttc_cpa.py` (*spatial gate* $< 30\text{ m}$, guard sejajar $\|\Delta\vec{v}\| < 0.1\text{ m/s}$, objek menjauh $t_{\text{CPA}} \le 0$, akar analitik elips Minkowski $[\text{TTC}_{\min}, \text{TTC}_{\max}]$, & urutan prioritas 4-status risiko), lengkap dengan `tests/test_ttc_cpa_synth.py`.
   * Referensi: `docs/specs/02-geometry-and-kinematics.md`, `docs/DESIGN_SYSTEM.md`, `docs/specs/04-contracts-config-and-evaluation.md`
 
