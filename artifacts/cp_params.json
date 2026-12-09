@@ -1,0 +1,24 @@
+{
+  "alpha": 0.1,
+  "n_cal": 57,
+  "q_hat_x": 3.1639538412853487,
+  "q_hat_y": 2.447138743379273,
+  "q_hat_ellipse": 1.2058459745338055,
+  "sigma_x_poly_coeffs": [
+    0.00858506484156526,
+    -0.25486683168256824,
+    2.1598079535262604
+  ],
+  "sigma_y_poly_coeffs": [
+    0.002802161614175388,
+    -0.034949347257922835,
+    1.1020468076888421
+  ],
+  "sigma_floor_m": 0.05,
+  "truncation_inflation": 1.5,
+  "aci_gamma": 0.01,
+  "homography_sha256": "f728809368b3de28390e69978148c474a0694c0d774bc9d187248e0cb9f31e97",
+  "cal_scores_sha256": "b70451aecce8aa4cd7fff973a681885f361aabf04d5d6ad91745c7b56a52a5d9",
+  "model_name": "yolo11s",
+  "git_commit": "e62d8dd"
+}
