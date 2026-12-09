@@ -68,11 +68,11 @@ Dokumen pelacak eksekusi dinamis (**Tier 3**). Setiap sesi kerja agen wajib memi
 ## Stage 4: Conformal Calibration, Online ACI Shift, & Full Ablation Study
 *Tujuan: Menjalankan kalibrasi ketidakpastian bebas-leakage dan menghasilkan seluruh tabel serta grafik validasi akademis `M0`–`M4` lintas skenario cuaca.*
 
-* `[ ]` **M4.1 — CLI Kalibrasi CP (`04_calibrate_cp.py`) & Penguncian Integritas Artefak**
+* `[x]` **M4.1 — CLI Kalibrasi CP (`04_calibrate_cp.py`) & Penguncian Integritas Artefak**
   * Bangun `scripts/04_calibrate_cp.py` untuk melatih $\hat{\sigma}$ di `dev` dan kuantil $(\hat{q}_x, \hat{q}_y, \hat{q}_{\text{ellipse}})$ di `cal`, mengekspor `artifacts/cp_params.json` dan `artifacts/cal_scores.npz` lengkap dengan `homography_sha256` & `cal_scores_sha256`.
   * Referensi: `docs/specs/01-data-schema-and-caching.md`, `docs/specs/03-uncertainty-cp-and-aci.md`
 
-* `[ ]` **M4.2 — Orkestrator Ablasi Penuh (`05_run_ablation.py`) & Ekspor Tabel/Grafik Paper**
+* `[x]` **M4.2 — Orkestrator Ablasi Penuh (`05_run_ablation.py`) & Ekspor Tabel/Grafik Paper**
   * Bangun `scripts/05_run_ablation.py` untuk mengevaluasi `M0`–`M4` pada `split == "test"` di ke-4 kondisi cuaca (`clean`, `rain`, `fog`, `night`) pada dataset TruckV2X, menyematkan `git rev-parse --short HEAD` ke `outputs/tables/*.csv`, dan men-*generate* grafik cakupan per zona serta kurva adaptasi $\alpha_t$ ke `outputs/figures/`.
   * Referensi: `docs/ARCHITECTURE.md`, `docs/specs/03-uncertainty-cp-and-aci.md`, `docs/specs/04-contracts-config-and-evaluation.md`
 
