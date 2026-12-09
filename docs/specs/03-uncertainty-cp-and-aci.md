@@ -1,6 +1,6 @@
 # 03 — Uncertainty Quantification: Split CP, Distance-Adaptive CP & Online ACI
 
-Dokumen ini menspesifikasikan formulasi matematis dan algoritma **F4 (Kalibrasi & Inferensi Ketidakpastian)** menggunakan `numpy` murni ($< 1\text{ ms/frame}$) pada `src/uncertainty/split_cp.py`, `src/uncertainty/online_aci.py`, dan `scripts/04_calibrate_cp.py`.
+Dokumen ini menspesifikasikan formulasi matematis dan algoritma **F4 (Kalibrasi & Inferensi Ketidakpastian)** menggunakan `numpy` murni ($< 1\text{ ms/frame}$) pada `src/uncertainty/split_cp.py`, `src/uncertainty/online_aci.py`, dan `scripts/04_calibrate_cp.py` untuk dataset **TruckV2X** dan video CCTV lokal opsional.
 
 ---
 
@@ -9,7 +9,7 @@ Dokumen ini menspesifikasikan formulasi matematis dan algoritma **F4 (Kalibrasi 
 Implementasi ketidakpastian AURA-BEV didasarkan pada empat rujukan akademis utama:
 1. Angelopoulos & Bates, *A Gentle Introduction to Conformal Prediction and Distribution-Free Uncertainty Quantification* (arXiv:2107.07511).
 2. Gibbs & Candès, *Adaptive Conformal Inference Under Distribution Shift* (NeurIPS 2021).
-3. Zimmer dkk., *TUMTraf Intersection Dataset* (IEEE ITSC) & Xu dkk., *GSV2X: Geometry-Aware Uncertainty Modeling for Robust Roadside Perception*.
+3. Xie dkk., *TruckV2X: A Truck-Centered Perception Dataset* (IEEE RA-L, 2025, arXiv:2507.09505) & Xu dkk., *GSV2X: Geometry-Aware Uncertainty Modeling for Robust Roadside Perception*.
 4. Lindemann dkk., *Safe Planning in Dynamic Environments using Conformal Prediction* (IEEE RA-L).
 
 **Aturan Anti-Leakage Mutlak (Invariant #2 & #6):**
@@ -21,7 +21,7 @@ Implementasi ketidakpastian AURA-BEV didasarkan pada empat rujukan akademis utam
 
 ## 2. Estimator Skala Ketidakpastian Lokal $\hat{\sigma}(\hat{X}, \hat{Y})$ (*Dev Set*)
 
-Distorsi perspektif kamera jalan (*foreshortening*) menyebabkan galat deteksi kecil sebesar $2\text{ piksel}$ di kejauhan meledak menjadi galat $> 0.75\text{ meter}$ di ruang BEV (tumbuh non-linear/kuadratik terhadap kedalaman optik $Y$), yang memicu *false alarm* atau *missed near-miss* pada sistem *point-estimate* standar.
+Distorsi perspektif kamera jalan (*foreshortening*) menyebabkan galat deteksi kecil beberapa piksel di kejauhan meledak menjadi galat $> 0.75\text{ meter}$ di ruang BEV (tumbuh non-linear/kuadratik terhadap kedalaman optik $Y$), yang memicu *false alarm* atau *missed near-miss* pada sistem *point-estimate* standar. Pada kamera RSU TruckV2X (`800x600`, FOV $120^\circ$, tinggi $4.0\text{ m}$, *pitch* $-30^\circ$), efek ini sangat tajam: pergeseran vertikal $\approx 4\text{ piksel}$ pada jarak $Y \approx 35\text{--}40\text{ m}$ sudah setara $> 5\text{ m}$ kesalahan kedalaman BEV.
 
 ### 2.1 Regresi Polinomial Derajat-2 dengan Batas Bawah $\sigma_{\text{floor}}$
 Pada `split == "dev"`, kumpulkan pasangan prediksi-GT $\{(\hat{X}_i, \hat{Y}_i, X_i^{\text{gt}}, Y_i^{\text{gt}}, \text{trunc}_i)\}_{i=1}^{n_{\text{dev}}}$ dan hitung galat residu mutlak $e_{x,i} = |X_i^{\text{gt}} - \hat{X}_i|$ serta $e_{y,i} = |Y_i^{\text{gt}} - \hat{Y}_i|$ (untuk sampel non-truncated terlebih dahulu agar kurva dasar tidak bias tepi layar).
@@ -107,5 +107,5 @@ Saat terjadi *distribution shift* akibat hujan, kabut, atau malam hari, asumsi *
      $$
 
 ### 4.2 Dua Mode Umpan Balik $(\Delta X_{t,j}, \Delta Y_{t,j})$
-* **`feedback_mode = "supervised_gt"` (Wajib untuk Ablasi `M4` TUMTraf):** $(\Delta X_{t,j}, \Delta Y_{t,j}) = (X_{t,j}^{\text{gt}} - \hat{X}_{t,j},\; Y_{t,j}^{\text{gt}} - \hat{Y}_{t,j})$ dari pasangan objek yang cocok pada Hungarian matching frame $t$.
+* **`feedback_mode = "supervised_gt"` (Wajib untuk Ablasi `M4` TruckV2X):** $(\Delta X_{t,j}, \Delta Y_{t,j}) = (X_{t,j}^{\text{gt}} - \hat{X}_{t,j},\; Y_{t,j}^{\text{gt}} - \hat{Y}_{t,j})$ dari pasangan objek yang cocok pada Hungarian matching frame $t$.
 * **`feedback_mode = "kalman_innovation"` (Untuk Live CCTV Tanpa 3D GT):** Menggunakan residu inovasi prediksi 1-langkah Kalman $(\Delta X_{t,j}, \Delta Y_{t,j}) = (X_{\text{raw}, t, j} - \hat{X}_{t|t-1, j},\; Y_{\text{raw}, t, j} - \hat{Y}_{t|t-1, j})$ pada track mapan (`track_age >= 3`, `missed_frames == 0`) sebagai sinyal deteksi lonjakan *jitter* detektor saat cuaca memburuk.

@@ -1,6 +1,6 @@
 # 04 — Data Contracts, Config Schemas, Ablation Metrics & Synthetic Tests
 
-Dokumen ini mendefinisikan kontrak tipe data Python, taksonomi *exception*, skema konfigurasi YAML, antarmuka CLI `scripts/01`–`06`, matriks *Ablation Study* (`M0`–`M4`), rumus seluruh metrik evaluasi, serta spesifikasi pengujian unit sintetis di `tests/`.
+Dokumen ini mendefinisikan kontrak tipe data Python, taksonomi *exception*, skema konfigurasi YAML untuk **TruckV2X**, antarmuka CLI `scripts/01`–`06`, matriks *Ablation Study* (`M0`–`M4`), rumus seluruh metrik evaluasi, serta spesifikasi pengujian unit sintetis di `tests/`.
 
 ---
 
@@ -69,8 +69,8 @@ class ConflictPairResult:
 
 ## 2. Skema Konfigurasi YAML & Kontrak CLI `scripts/`
 
-### 2.1 `configs/camera_tumtraf.yaml` & `configs/experiments.yaml`
-* **`configs/camera_tumtraf.yaml`:** Menyimpan `image_width`, `image_height`, daftar `roi_polygon_px` (`[[u, v], ...]`), pasangan korespondensi `ground_control_points` (`px: [u, v]`, `bev_m: [X, Y]`), `ransac_thresh_m: 0.15`, `max_reproj_err_m: 0.25`, dan batas ruang `bev_bounds: {x_min: -15.0, x_max: 15.0, y_min: 0.0, y_max: 45.0}`.
+### 2.1 `configs/camera_truckv2x.yaml` & `configs/experiments.yaml`
+* **`configs/camera_truckv2x.yaml`:** *(Target migrasi Stage 3 `M3.1` dari placeholder awal Stage 1 `configs/camera_tumtraf.yaml`)* — Menyimpan dimensi gambar RSU TruckV2X (`image_width: 800`, `image_height: 600`), daftar `roi_polygon_px` (`[[u, v], ...]` di atas penyangga RSU), pasangan korespondensi `ground_control_points` (`px: [u, v]`, `bev_m: [X, Y]` untuk bidang jalan datar RSU tinggi $4.0\text{ m}$ & *pitch* $-30^\circ$), `ransac_thresh_m: 0.15`, `max_reproj_err_m: 0.25`, dan batas ruang `bev_bounds: {x_min: -15.0, x_max: 15.0, y_min: 0.0, y_max: 45.0}`.
 * **`configs/experiments.yaml`:** Wajib memuat:
   * `seed: 42` (dikunci untuk `numpy`, `torch`, `random`, dan `albumentations`).
   * `split_ratios: {dev: 0.30, cal: 0.35, test: 0.35}` dan `buffer_gap_frames: 30`.
@@ -82,9 +82,9 @@ class ConflictPairResult:
 ### 2.2 Kontrak Antarmuka CLI (`scripts/01` s/d `06`)
 | Skrip CLI | Input Utama | Output Artefak | Pemeriksaan Invarian Wajib |
 | :--- | :--- | :--- | :--- |
-| `01_parse_dataset.py` | `data/raw/`, `experiments.yaml` | `data/processed/gt_bev.parquet` | Split kronologis, *drop* 30-frame buffer, cek monotonisitas `timestamp_s`. |
-| `02_calibrate_homography.py` | `camera_tumtraf.yaml` (+ klik titik opsional) | `artifacts/homography_H.npy` | Non-collinearity, RANSAC $e_{\text{reproj}} < 0.15\text{ m}$ (tolak $> 0.25\text{ m}$). |
-| `03_run_perception_cache.py` | `data/raw/`, bobot `.pt`, nama `weather` | `det_cache_{model}_{weather}.parquet` | Cek SSD $\ge 30\text{ GB}$, `device="mps"`, `float32`, `stream=True`, reset per sekuens. |
+| `01_parse_dataset.py` | `data/raw/truckv2x/`, `experiments.yaml` | `data/processed/gt_bev.parquet` | Konversi CARLA $\rightarrow$ BEV RSU, `timestamp_s = frame_id * 0.1` (`10 Hz`), split kronologis (+ *drop* 30-frame buffer) atau split skenario `train/val/test`, cek monotonisitas `timestamp_s`. |
+| `02_calibrate_homography.py` | `configs/camera_truckv2x.yaml` (+ klik titik opsional) | `artifacts/homography_H.npy` | Non-collinearity, RANSAC $e_{\text{reproj}} < 0.15\text{ m}$ (tolak $> 0.25\text{ m}$). |
+| `03_run_perception_cache.py` | `data/raw/truckv2x/` (`roadside/*_camera0.jpg`), bobot `.pt`, nama `weather` | `det_cache_{model}_{weather}.parquet` | Cek SSD $\ge 30\text{ GB}$, `device="mps"`, `float32`, `stream=True`, reset per `sequence_id`. |
 | `04_calibrate_cp.py` | `gt_bev.parquet`, `det_cache_*_clean.parquet`, `H` | `cp_params.json`, `cal_scores.npz` | Hanya baca `dev` ($\hat{\sigma}$) & `cal` ($\hat{q}$), tulis `homography_sha256`. |
 | `05_run_ablation.py` | `gt_bev.parquet`, `det_cache_*.parquet`, artefak | `outputs/tables/*.csv`, `outputs/figures/*` | Validasi SHA-256 `H`, hanya evaluasi pada `split == "test"`, sematkan `git_commit`. |
 | `06_demo_visualizer.py` | Video/sequence + cache/live + mode `M0`–`M4` | Klip MP4 (15–30 dtk) / preview `matplotlib` | Offscreen `(720, 1280, 3)` Dual-Pane, tanpa `cv2.imshow` pada headless OpenCV. |
@@ -126,7 +126,7 @@ Seluruh metrik posisi dan ketidakpastian dilaporkan secara **agregat** dan **ter
 
 ## 4. Spesifikasi Unit Test Sintetis Wajib (`tests/`)
 
-Seluruh kode harus lulus tiga suite pengujian sintetis deterministik berikut sebelum eksperimen data nyata:
+Seluruh kode harus lulus tiga suite pengujian sintetis deterministik berikut sebelum eksperimen data nyata (serta verifikasi konfigurasi `800x600` dan pemetaan `TRUCKV2X_TO_COCO_CLASS` saat migrasi M3.1):
 1. **`tests/test_homography_synth.py`:** Memverifikasi proyeksi bidang sintetis diketahui ($e_{\text{reproj}} < 10^{-6}\text{ m}$), mendeteksi bug penukaran `(u, v)` vs `[v, u]`, memastikan titik *bottom-center* (bukan *center*) yang dipakai, menolak konfigurasi titik dengan $e_{\text{reproj}} > 0.25\text{ m}$, dan menandai `is_out_of_range=True` saat pembagi homogen $w \le 0$.
 2. **`tests/test_ttc_cpa_synth.py`:** Menguji tabrakan berhadapan dengan solusi analitik eksak, dua kendaraan melaju sejajar ($\|\Delta \vec{v}\| = 0.02\text{ m/s} < 0.1\text{ m/s}$) tanpa `ZeroDivisionError`, dua objek menjauh ($t_{\text{CPA}} < 0 \rightarrow$ `SAFE`), penolakan *velocity spike* $> 42.0\text{ m/s}$, serta prioritas `HIGH_UNCERTAINTY` ketika $r_Y = 4.5\text{ m} > 4.0\text{ m}$ walau $\text{TTC}_{\min} = 0.9\text{ s}$.
 3. **`tests/test_cp_coverage_synth.py`:** Membangkitkan dataset heteroskedastik sintetis ($\sigma_Y(Y) = 0.05 + 0.002 Y^2$), memverifikasi koreksi kuantil $(n+1)$ `method="higher"`, membuktikan `M2` mengalami *undercoverage* di zona `Far` sementara `M3` mencapai *conditional coverage* $\ge 88\%$ (target $90\%$) di ketiga zona, memverifikasi `StaleCalibrationError` saat `homography_H.npy` dimodifikasi, dan membuktikan `M4` (ACI) memulihkan cakupan pasca-injeksi *shift* derau $3\times$.

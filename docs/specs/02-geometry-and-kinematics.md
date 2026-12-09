@@ -1,15 +1,16 @@
 # 02 — BEV Geometry, Hungarian Matching & CPA/TTC Kinematics
 
-Dokumen ini menspesifikasikan algoritma untuk **F1 (Kalibrasi Homography)**, **F2 (Proyeksi BEV & Pencocokan GT)**, **F3 (Kalman Filter 2D & Sliding Window)**, dan **F5 (Mesin Peringatan Dini Pairwise CPA)** pada `src/geometry/` dan `src/kinematics/`.
+Dokumen ini menspesifikasikan algoritma untuk **F1 (Kalibrasi Homography)**, **F2 (Proyeksi BEV & Pencocokan GT)**, **F3 (Kalman Filter 2D & Sliding Window)**, dan **F5 (Mesin Peringatan Dini Pairwise CPA)** pada `src/geometry/` dan `src/kinematics/` untuk dataset **TruckV2X** (`roadside/camera0`, `800x600`, FOV $120^\circ$, tinggi RSU $4.0\text{ m}$, *pitch* $-30^\circ$) serta video CCTV lokal opsional.
 
 ---
 
 ## 1. F1: Kalibrasi Geometri Homography (`src/geometry/homography.py`)
 
 ### 1.1 Input, Estimasi RANSAC & Pemeriksaan Kolinearitas
-* **Input:** Minimal $M \in [6, 8]$ pasangan titik referensi aspal tak segaris: koordinat piksel $\mathbf{u}_i = (u_i, v_i) \in \mathbb{R}^2$ (urutan OpenCV `(col, row)`, **bukan** `[row, col]`) dan koordinat metrik bidang jalan $\mathbf{P}_i = (X_i, Y_i) \in \mathbb{R}^2$ (meter, dari `Dev Set` atau pengukuran lapangan), serta poligon ROI jalan datar.
+* **Input:** Minimal $M \in [6, 8]$ pasangan titik referensi aspal tak segaris: koordinat piksel $\mathbf{u}_i = (u_i, v_i) \in \mathbb{R}^2$ (urutan OpenCV `(col, row)`, **bukan** `[row, col]`) dan koordinat metrik bidang jalan $\mathbf{P}_i = (X_i, Y_i) \in \mathbb{R}^2$ (meter, dari `Dev Set` / proyeksi kamera pin-hole RSU pada bidang jalan datar $Z_{\text{ground}} = z_{\text{cam}} - 4.0\text{ m}$ atau pengukuran lapangan), serta poligon ROI jalan datar.
+* **Karakteristik Geometris RSU TruckV2X (`camera0`):** Pada seluruh skenario jalan datar TruckV2X (`Town1`–`Town10`), RSU `camera0` memiliki intrinsik tetap ($800\times 600$, $f_x=f_y \approx 230.94$, $c_x=400$, $c_y=300$), tinggi pasang $4.0\text{ m}$, $\text{roll} \approx 0^\circ$, dan $\text{pitch} \approx -30^\circ$ sehingga satu kalibrasi `homography_H.npy` dari `configs/camera_truckv2x.yaml` berlaku seragam pada frame RSU lokal seluruh skenario datar tersebut. Untuk peta berbukit curam (misal `Town15` yang memiliki variasi elevasi tanah $\pm 3\text{ m}$), asumsi bidang datar (*planar ground*) melonggar dan akan terdeteksi oleh batas *reprojection error*.
 * **Pre-check Non-Collinearity:** Hitung nilai singular dari matriks titik terpusat $\tilde{\mathbf{P}} \in \mathbb{R}^{M \times 2}$. Jika nilai singular terkecil $\sigma_2 < 0.5\text{ m}$, tolak input dengan `HomographyCalibrationError("Reference points are nearly collinear")`.
-* **Estimasi:** Jalankan `H, mask = cv2.findHomography(pts_px, pts_bev, method=cv2.RANSAC, ransacReprojThreshold=0.15)` dan normalisasi $H \leftarrow H / H_{2,2}$.
+* **Estimasi:** Jalankan `H, mask = cv2.findHomography(pts_px, pts_bev, method=cv2.RANSAC, ransacReprojThreshold=0.15)` dan normalisasi $H \leftarrow H / H_{2,2}$ (dengan tanda berorientasi $w > 0$ pada area jalan terkalibrasi).
 
 ### 1.2 Kriteria Penerimaan 3-Tier Reprojection Error
 Hitung rata-rata galat reproyeksi Euclidean pada himpunan *inlier* RANSAC $\mathcal{I} = \{i : \text{mask}_i = 1\}$:
@@ -18,7 +19,7 @@ e_{\text{reproj}} = \frac{1}{|\mathcal{I}|} \sum_{i \in \mathcal{I}} \sqrt{(\hat
 $$
 1. **Optimal (`PASS`):** $|\mathcal{I}| \ge 4$, $\text{cond}(H) \le 10^8$, dan $e_{\text{reproj}} < 0.15\text{ m}$ $\rightarrow$ simpan `artifacts/homography_H.npy`.
 2. **Suboptimal (`WARN`):** $0.15\text{ m} \le e_{\text{reproj}} \le 0.25\text{ m}$ $\rightarrow$ tolak secara default; hanya simpan bila flag CLI `--allow-suboptimal` diberikan secara eksplisit, sambil mencetak peringatan perlunya `cv2.undistort` atau penyempitan poligon ROI jalan datar.
-3. **Gagal Keras (`REJECT`):** $e_{\text{reproj}} > 0.25\text{ m}$ atau $|\mathcal{I}| < 4$ atau $\text{cond}(H) > 10^8$ (indikasi lensa melengkung ekstrem / jalan menanjak curam) $\rightarrow$ lempar `HomographyCalibrationError` dan **dilarang menulis** `homography_H.npy`.
+3. **Gagal Keras (`REJECT`):** $e_{\text{reproj}} > 0.25\text{ m}$ atau $|\mathcal{I}| < 4$ atau $\text{cond}(H) > 10^8$ (indikasi lensa melengkung ekstrem / jalan menanjak curam seperti `Town15`) $\rightarrow$ lempar `HomographyCalibrationError` dan **dilarang menulis** `homography_H.npy`.
 
 ---
 
@@ -34,10 +35,10 @@ Sesuai **Invariant #1** dan **Invariant #7**, dilarang menjalankan `cv2.warpPers
    $$
    \begin{bmatrix} x' \\ y' \\ w \end{bmatrix} = H \begin{bmatrix} u \\ v \\ 1 \end{bmatrix}
    $$
-3. **Horizon & Distance Gating ($Y_{\max} = 45.0\text{ m}$):**
-   * Jika $w \le 10^{-6}$ (titik berada pada atau di atas garis cakrawala kamera), jangan lakukan pembagian; tandai `is_out_of_range = True`, set $(X_{\text{raw}}, Y_{\text{raw}}) = (\text{NaN}, \text{NaN})$.
-   * Jika $w > 10^{-6}$, hitung $X_{\text{raw}} = x'/w$ dan $Y_{\text{raw}} = y'/w$. Jika $Y_{\text{raw}} < 0.0\text{ m}$, $Y_{\text{raw}} > 45.0\text{ m}$, atau $|X_{\text{raw}}| > 25.0\text{ m}$, tandai `is_out_of_range = True` (*Out-of-Range / High Uncertainty*).
-4. **Truncation & Heavy Occlusion Flag:** Tandai `is_truncated = True` apabila $y_2 \ge H_{\text{img}} - 5.0\text{ px}$ atau kotak deteksi memiliki IoU 2D $> 0.65$ terhadap kotak deteksi lain pada frame yang sama (misal pemotor berboncengan/oklusi rapat).
+3. **Horizon & Distance Gating ($Y_{\max} = 45.0\text{ m}$, $|X|_{\max} = 25.0\text{ m}$):**
+   * Jika $w \le 10^{-6}$ (titik berada pada atau di atas garis cakrawala kamera; pada `camera0` TruckV2X `800x600` berada di $v \lesssim 167\text{ px}$), jangan lakukan pembagian; tandai `is_out_of_range = True`, set $(X_{\text{raw}}, Y_{\text{raw}}) = (\text{NaN}, \text{NaN})$.
+   * Jika $w > 10^{-6}$, hitung $X_{\text{raw}} = x'/w$ dan $Y_{\text{raw}} = y'/w$. Jika $Y_{\text{raw}} < 0.0\text{ m}$, $Y_{\text{raw}} > 45.0\text{ m}$, atau $|X_{\text{raw}}| > 25.0\text{ m}$ (penting pada sudut FOV $120^\circ$ TruckV2X di mana objek tepi kiri/kanan layar dapat melebihi $\pm 25\text{ m}$), tandai `is_out_of_range = True` (*Out-of-Range / High Uncertainty*).
+4. **Truncation & Heavy Occlusion Flag:** Tandai `is_truncated = True` apabila $y_2 \ge H_{\text{img}} - 5.0\text{ px}$ (`595.0 px` pada TruckV2X `800x600`) atau kotak deteksi memiliki IoU 2D $> 0.65$ terhadap kotak deteksi lain pada frame yang sama (misal oklusi berat oleh *tractor-trailer* atau pemotor berboncengan).
 
 ### 2.2 Hungarian Matching Prediksi vs Ground Truth (`src/geometry/matching.py`)
 Untuk evaluasi dan pengumpulan residu kalibrasi pada frame `(sequence_id, frame_id)`:
@@ -47,7 +48,7 @@ Untuk evaluasi dan pengumpulan residu kalibrasi pada frame `(sequence_id, frame_
    $$
    *(Grup kelas kompatibel: VRU `{"person", "bicycle", "motorcycle"}` hanya cocok sesama VRU; Kendaraan Roda-4+ `{"car", "bus", "truck"}` hanya cocok sesama Roda-4+).*
 2. Selesaikan penugasan optimal dengan `row_ind, col_ind = scipy.optimize.linear_sum_assignment(C)`.
-3. **Distance Gating Pencocokan:** Hanya terima pasangan $(i, j)$ yang memenuhi $C_{ij} \le d_{\text{match,max}} = 3.0\text{ m}$. Pasangan dengan $C_{ij} > 3.0\text{ m}$ diklasifikasikan sebagai *Unmatched False Positive* dan *Unmatched False Negative* agar residu CP tidak tercemar salah-sambung objek.
+3. **Distance Gating Pencocokan:** Hanya terima pasangan $(i, j)$ yang memenuhi $C_{ij} \le d_{\text{match,max}} = 3.0\text{ m}$. Pasangan dengan $C_{ij} > 3.0\text{ m}$ diklasifikasikan sebagai *Unmatched False Positive* dan *Unmatched False Negative* agar residu CP tidak tercemar salah-sambung objek. *(Catatan untuk `ego_trailer`: karena panjang semi-trailer TruckV2X mencapai ~14 m, selisih antara titik kontak bawah proyeksi kamera dan centroid GT bisa lebih besar di sudut serong — nilai residu tersebut tetap terefleksi secara jujur dalam kalibrasi ketidakpastian atau terfilter bila $> 3.0\text{ m}$).*
 
 ---
 
@@ -55,7 +56,7 @@ Untuk evaluasi dan pengumpulan residu kalibrasi pada frame `(sequence_id, frame_
 
 ### 3.1 Model State *Constant Velocity* dengan $\Delta t$ Aktual
 Untuk mode `M1`–`M4`, setiap `track_id` memelihara vektor state $\mathbf{z}_t = [X_t, Y_t, \dot{X}_t, \dot{Y}_t]^T$ dan kovariansi $P_t \in \mathbb{R}^{4 \times 4}$:
-* Hitung $\Delta t = t_t - t_{t-1}$ dari `timestamp_s` aktual (**dilarang** memakai konstanta `1/30`). Jika $\Delta t \le 0$, lempar `NonMonotonicTimestampError`.
+* Hitung $\Delta t = t_t - t_{t-1}$ dari `timestamp_s` aktual (**dilarang** memakai konstanta `1/30`; pada TruckV2X `10 Hz`, $\Delta t = 0.1\text{ s}$ pada frame berurutan dan otomatis membesar bila ada frame terlewati). Jika $\Delta t \le 0$, lempar `NonMonotonicTimestampError`.
 * Matriks transisi $F(\Delta t)$ dan observasi $H_{\text{obs}}$:
   $$
   F(\Delta t) = \begin{bmatrix} 1 & 0 & \Delta t & 0 \\ 0 & 1 & 0 & \Delta t \\ 0 & 0 & 1 & 0 \\ 0 & 0 & 0 & 1 \end{bmatrix}, \qquad H_{\text{obs}} = \begin{bmatrix} 1 & 0 & 0 & 0 \\ 0 & 1 & 0 & 0 \end{bmatrix}
@@ -65,7 +66,7 @@ Untuk mode `M1`–`M4`, setiap `track_id` memelihara vektor state $\mathbf{z}_t 
 ### 3.2 Sliding Window Velocity ($k = 5$) & Penolakan *ID Switch / Velocity Spike*
 1. **Outlier / Spike Gating:** Sebelum memanggil `kalman.update()`, hitung kecepatan sesaat kandidat $\vec{v}_{\text{cand}} = (\mathbf{p}_{\text{raw}, t} - \hat{\mathbf{p}}_{t-1}) / \Delta t$ dan percepatan kandidat $\vec{a}_{\text{cand}} = (\vec{v}_{\text{cand}} - \vec{v}_{t-1}) / \Delta t$.
    * Jika $\|\vec{v}_{\text{cand}}\| > 42.0\text{ m/s}$ ($150\text{ km/jam}$) atau $\|\vec{a}_{\text{cand}}\| > 15.0\text{ m/s}^2$, **tolak pembaruan pengukuran** (indikasi *ID switch* ByteTrack atau lompatan bbox), pertahankan posisi prediksi `kalman.predict()`, dan tambah `missed_frames += 1`.
-2. **Sliding Window Estimation:** Simpan $k \in [5, 10]$ (default $k = 5$) posisi terfilter terakhir $\{(\hat{\mathbf{p}}_{t-m}, t_{t-m})\}_{m=0}^{k'-1}$ dengan $k' = \min(\text{track\_age}, k)$. Vektor kecepatan halus dihitung sebagai:
+2. **Sliding Window Estimation:** Simpan $k \in [5, 10]$ (default $k = 5$, yakni bentang $0.4\text{ s}$ pada `10 Hz` TruckV2X) posisi terfilter terakhir $\{(\hat{\mathbf{p}}_{t-m}, t_{t-m})\}_{m=0}^{k'-1}$ dengan $k' = \min(\text{track\_age}, k)$. Vektor kecepatan halus dihitung sebagai:
    $$
    \vec{v}_t = \begin{cases} \dfrac{\hat{\mathbf{p}}_t - \hat{\mathbf{p}}_{t-k'+1}}{t_t - t_{t-k'+1}}, & \text{jika } k' \ge 2 \text{ dan } (t_t - t_{t-k'+1}) > 10^{-4}\text{ s} \\ (0.0,\; 0.0), & \text{jika } k' = 1 \end{cases}
    $$
