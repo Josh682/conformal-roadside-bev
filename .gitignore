@@ -9,6 +9,7 @@ data/processed/*.parquet
 
 # Video Output Render & File Sementara macOS / Atomic Writes
 outputs/videos/
+presentation_video/
 *.mp4
 *.avi
 *.tmp
