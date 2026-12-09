@@ -63,8 +63,8 @@ BEV_DISPLAY_Y_MAX_M: Final[float] = 45.0
 BEV_SCALE_X_PX_PER_M: Final[float] = BEV_PLOT_WIDTH / (BEV_DISPLAY_X_MAX_M - BEV_DISPLAY_X_MIN_M)
 BEV_SCALE_Y_PX_PER_M: Final[float] = BEV_PLOT_HEIGHT / (BEV_DISPLAY_Y_MAX_M - BEV_DISPLAY_Y_MIN_M)
 
-# Clip budget guardrails (AGENTS.md & DESIGN_SYSTEM.md: 15-30 seconds max)
-MAX_DEMO_CLIP_DURATION_S: Final[float] = 30.0
+# Clip budget guardrails (raised from 30 s to 120 s / 2 min max clip budget)
+MAX_DEMO_CLIP_DURATION_S: Final[float] = 120.0
 DEFAULT_R_Y_HIGH_UNC_M: Final[float] = 4.0
 
 # Exact BGR palette from docs/DESIGN_SYSTEM.md Section 3
@@ -883,14 +883,14 @@ class DualPaneVisualizer:
 
 
 class HeadlessMP4Writer:
-    """``IVisualSink`` writing offscreen ``1280x720`` BGR frames to an MP4 clip (<= 30 s)."""
+    """``IVisualSink`` writing offscreen ``1280x720`` BGR frames to an MP4 clip (<= 120 s)."""
 
     def __init__(
         self,
         output_path: Path | str,
         *,
         fps: float = 10.0,
-        max_duration_s: float = 30.0,
+        max_duration_s: float = MAX_DEMO_CLIP_DURATION_S,
         codec: str = "mp4v",
         check_disk: bool = True,
     ) -> None:
@@ -940,7 +940,7 @@ class HeadlessMP4Writer:
         frame_id: int,
         timestamp_s: float,
     ) -> None:
-        """Write one ``(720, 1280, 3)`` frame while enforcing the <= 30 s clip budget."""
+        """Write one ``(720, 1280, 3)`` frame while enforcing the <= 120 s clip budget."""
         _ = frame_id
         if self._closed:
             raise RuntimeError("Cannot write_frame() to a closed HeadlessMP4Writer.")

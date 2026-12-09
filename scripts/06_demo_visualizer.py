@@ -1,7 +1,7 @@
 """CLI Offscreen Dual-Pane Visualizer for TruckV2X & local static videos (M5.1 / M5.2).
 
 Renders fixed ``1280x720`` BGR frames via ``IVisualSink`` (``HeadlessMP4Writer`` capped
-to <= 30 s and/or ``MatplotlibPreviewSink``), enforcing SHA-256 calibration locks,
+to <= 120 s and/or ``MatplotlibPreviewSink``), enforcing SHA-256 calibration locks,
 strict coordinate-only homography (zero ``cv2.warpPerspective``), zero ``cv2.imshow()``,
 and sequential reset / MPS cleanup guarantees.
 """
@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import io
+import itertools
 import sys
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
@@ -150,6 +151,36 @@ def _infer_fps_from_timestamps(timestamps: Sequence[float], default_fps: float =
     return float(default_fps)
 
 
+def _resolve_target_sequences(
+    available: Sequence[str],
+    *,
+    sequence_id: str | None,
+    sequence_ids: Sequence[str] | None,
+    all_sequences: bool,
+    source_desc: str,
+) -> tuple[str, ...]:
+    if not available:
+        raise SchemaValidationError(f"No sequences available in {source_desc}.")
+    if all_sequences:
+        return tuple(available)
+    if sequence_ids is not None:
+        if not sequence_ids:
+            raise SchemaValidationError("'sequence_ids' cannot be empty.")
+        avail_set = set(available)
+        missing = [s for s in sequence_ids if s not in avail_set]
+        if missing:
+            raise SchemaValidationError(
+                f"Sequences {missing} not found in {source_desc} (available: {list(available)})."
+            )
+        return tuple(sequence_ids)
+    chosen = sequence_id if sequence_id is not None else available[0]
+    if chosen not in set(available):
+        raise SchemaValidationError(
+            f"Sequence '{chosen}' not found in {source_desc} (available: {list(available)})."
+        )
+    return (chosen,)
+
+
 def run_demo_visualizer(
     *,
     variant: AblationVariant = "M4",
@@ -164,6 +195,8 @@ def run_demo_visualizer(
     raw_root: Path | None = None,
     video_path: Path | None = None,
     sequence_id: str | None = None,
+    sequence_ids: Sequence[str] | None = None,
+    all_sequences: bool = False,
     split_filter: SplitName | None = "test",
     weather: WeatherScenario = "clean",
     detector_model: DetectorModelName = "yolo11s",
@@ -198,6 +231,16 @@ def run_demo_visualizer(
         )
     if video_path is not None and det_cache_path is not None:
         raise SchemaValidationError("Cannot combine --video and --det-cache simultaneously.")
+    if sequence_id is not None and sequence_ids is not None:
+        raise SchemaValidationError("Specify either 'sequence_id' or 'sequence_ids', not both.")
+    if all_sequences and (sequence_id is not None or sequence_ids is not None):
+        raise SchemaValidationError(
+            "Cannot combine 'all_sequences=True' with 'sequence_id' or 'sequence_ids'."
+        )
+    if video_path is not None and (sequence_ids is not None or all_sequences):
+        raise SchemaValidationError(
+            "'sequence_ids' and 'all_sequences' apply to TruckV2X inputs, not '--video'."
+        )
 
     h_mat = (
         validate_homography_matrix(homography_matrix)
@@ -285,240 +328,390 @@ def run_demo_visualizer(
         for ref in discover_truckv2x_scenarios(raw_root):
             roadside_dirs[ref.sequence_id] = ref.roadside_dir
 
-    # Build source stream & determine video FPS + weather display degrader
+    # Build lazy frame stream & determine video FPS (O(1) image RAM for <= 120 s videos)
     active_weather = weather
-    frame_stream: list[tuple[int, float, npt.NDArray[np.uint8] | None, list[Detection2D]]] = []
     owns_live_tracker = False
     active_live: Any | None = live_detector
-    resolved_seq_id: str
-
-    if det_cache_path is not None:
-        reader = ParquetCacheReader(
-            det_cache_path,
-            gt_table=gt_table,
-            image_width=camera_config.image_width,
-            image_height=camera_config.image_height,
-        )
-        active_weather = reader.weather
-        seq_candidates = reader.sequence_ids
-        if not seq_candidates:
-            raise SchemaValidationError(f"Detection cache '{det_cache_path}' is empty.")
-        resolved_seq_id = sequence_id if sequence_id is not None else seq_candidates[0]
-        if resolved_seq_id not in seq_candidates:
-            raise SchemaValidationError(
-                f"Sequence '{resolved_seq_id}' not found in '{det_cache_path}' "
-                f"(available: {seq_candidates})."
-            )
-        roadside_dir = roadside_dirs.get(resolved_seq_id)
-        degrader = (
-            WeatherDegrader(active_weather, seed=experiments_config.seed)
-            if (apply_weather_to_display and active_weather != "clean")
-            else None
-        )
-        raw_split = split_filter if gt_table is not None else None
-        t0_cache: float | None = None
-        for fid, ts, dets in reader.iter_sequence_frames(resolved_seq_id, split=raw_split):
-            if t0_cache is None:
-                t0_cache = ts
-            if (ts - t0_cache) > max_duration_s + 1e-6:
-                break
-            if max_frames is not None and len(frame_stream) >= max_frames:
-                break
-            frame_img: npt.NDArray[np.uint8] | None = None
-            if roadside_dir is not None:
-                img_path = roadside_dir / f"{fid:06d}_camera0.jpg"
-                if img_path.is_file():
-                    bgr = cv2.imread(str(img_path))
-                    if bgr is not None:
-                        bgr_u8 = np.ascontiguousarray(bgr, dtype=np.uint8)
-                        frame_img = degrader.apply_bgr(bgr_u8) if degrader is not None else bgr_u8
-            frame_stream.append((fid, ts, frame_img, dets))
-        output_fps = _infer_fps_from_timestamps(
-            [item[1] for item in frame_stream], default_fps=10.0
-        )
-    elif video_path is not None:
-        video_meta = inspect_local_video(video_path)
-        resolved_seq_id = sequence_id if sequence_id is not None else video_meta.path.stem
-        output_fps = video_meta.fps
-        if active_live is None:
-            active_live = _create_live_detector(
-                detector_model=detector_model,
-                weights_path=weights_path,
-                weather=weather,
-                device=device or experiments_config.perception.device,
-                conf_thresh=experiments_config.perception.conf_thresh,
-                seed=experiments_config.seed,
-            )
-            owns_live_tracker = True
-        for fid, ts, bgr_img in iter_local_video_frames(
-            video_path,
-            max_duration_s=max_duration_s,
-            max_frames=max_frames,
-        ):
-            dets = active_live.track_frame(
-                bgr_img,
-                sequence_id=resolved_seq_id,
-                frame_id=fid,
-                timestamp_s=ts,
-                apply_weather=(weather != "clean"),
-            )
-            display_img = (
-                active_live.degrader.apply_bgr(bgr_img)
-                if (apply_weather_to_display and weather != "clean")
-                else bgr_img
-            )
-            frame_stream.append((fid, ts, display_img, dets))
-    else:
-        assert raw_root is not None
-        if not roadside_dirs:
-            raise SchemaValidationError(
-                f"No TruckV2X 'roadside/' scenarios found under '{raw_root}'."
-            )
-        resolved_seq_id = sequence_id if sequence_id is not None else sorted(roadside_dirs)[0]
-        if resolved_seq_id not in roadside_dirs:
-            raise SchemaValidationError(
-                f"Scenario '{resolved_seq_id}' not found under '{raw_root}'."
-            )
-        allowed_fids: set[int] | None = None
-        if gt_table is not None:
-            allowed_fids = {fid for (seq, fid) in gt_by_key if seq == resolved_seq_id}
-        if active_live is None:
-            active_live = _create_live_detector(
-                detector_model=detector_model,
-                weights_path=weights_path,
-                weather=weather,
-                device=device or experiments_config.perception.device,
-                conf_thresh=experiments_config.perception.conf_thresh,
-                seed=experiments_config.seed,
-            )
-            owns_live_tracker = True
-        output_fps = 10.0
-        t0_raw: float | None = None
-        for fid, ts, bgr_img in _iter_raw_sequence_frames(
-            roadside_dirs[resolved_seq_id],
-            allowed_frames=allowed_fids,
-        ):
-            if t0_raw is None:
-                t0_raw = ts
-            if (ts - t0_raw) > max_duration_s + 1e-6:
-                break
-            if max_frames is not None and len(frame_stream) >= max_frames:
-                break
-            dets = active_live.track_frame(
-                bgr_img,
-                sequence_id=resolved_seq_id,
-                frame_id=fid,
-                timestamp_s=ts,
-                apply_weather=(weather != "clean"),
-            )
-            display_img = (
-                active_live.degrader.apply_bgr(bgr_img)
-                if (apply_weather_to_display and weather != "clean")
-                else bgr_img
-            )
-            frame_stream.append((fid, ts, display_img, dets))
-
-    if not frame_stream:
-        raise SchemaValidationError(
-            f"Zero frames available to visualize for sequence '{resolved_seq_id}'."
-        )
-
-    sinks: list[IVisualSink] = list(extra_sinks)
-    mp4_writer: HeadlessMP4Writer | None = None
-    preview_sink: MatplotlibPreviewSink | None = None
-    if output_video_path is not None:
-        mp4_writer = HeadlessMP4Writer(
-            output_video_path,
-            fps=output_fps,
-            max_duration_s=max_duration_s,
-            check_disk=check_disk,
-        )
-        sinks.append(mp4_writer)
-    if preview_dir is not None:
-        preview_sink = MatplotlibPreviewSink(preview_dir, check_disk=check_disk)
-        sinks.append(preview_sink)
-
-    bounds = camera_config.bev_bounds
-    x_abs_max_m = max(abs(bounds.x_min), abs(bounds.x_max))
-    pipeline_profiler = FrameLatencyProfiler()
-    render_profiler = FrameLatencyProfiler()
-    src_wh = (camera_config.image_width, camera_config.image_height)
-
-    tracker.reset()
-    unc_adapter.reset()
-    final_alpha_t: float | None = None
+    resolved_seq_label: str
+    output_fps: float
+    # Tuple: (seq_id, is_seq_start, frame_id, seq_ts_s, clip_ts_s, frame_bgr, detections)
+    frame_iter: Iterator[
+        tuple[str, bool, int, float, float, npt.NDArray[np.uint8] | None, list[Detection2D]]
+    ]
 
     try:
-        for idx, (fid, ts, frame_img, dets) in enumerate(frame_stream):
-            with pipeline_profiler.measure_frame():
-                projected = project_detections_to_bev(
-                    dets,
-                    h_mat,
-                    image_height=camera_config.image_height,
-                    y_min_m=bounds.y_min,
-                    y_max_m=bounds.y_max,
-                    x_abs_max_m=x_abs_max_m,
-                    roi_polygon_px=camera_config.roi_polygon_px,
-                )
-                observations = [BEVObservation.from_projected_detection(p) for p in projected]
-                raw_states = tracker.update_frame(resolved_seq_id, fid, ts, observations)
-                states, radii_details = _apply_radii_with_details(unc_adapter, raw_states)
-                eligible_states: list[BEVObjectState] = [
-                    st for st in states if not st.is_out_of_range and st.track_id >= 0
-                ]
-                conflicts = evaluate_frame_conflicts_from_config(
-                    eligible_states, experiments_config
-                )
-
-            current_alpha = (
-                unc_adapter.engine.alpha_t if isinstance(unc_adapter, OnlineACIAdapter) else None
+        if det_cache_path is not None:
+            reader = ParquetCacheReader(
+                det_cache_path,
+                gt_table=gt_table,
+                image_width=camera_config.image_width,
+                image_height=camera_config.image_height,
             )
-            avg_frame_ms = pipeline_profiler.latencies_ms[-1] + (
-                render_profiler.latencies_ms[-1] if render_profiler.latencies_ms else 1.0
+            active_weather = reader.weather
+            target_seq_ids = _resolve_target_sequences(
+                reader.sequence_ids,
+                sequence_id=sequence_id,
+                sequence_ids=sequence_ids,
+                all_sequences=all_sequences,
+                source_desc=f"detection cache '{det_cache_path}'",
             )
-            fps_est = min(999.9, 1000.0 / max(avg_frame_ms, 0.1))
-            with render_profiler.measure_frame():
-                canvas = visualizer.render_frame(
-                    frame_bgr=frame_img,
-                    detections=dets,
-                    bev_states=states,
-                    conflicts=conflicts,
-                    variant=variant,
-                    weather=active_weather,
-                    frame_index=idx,
-                    alpha_t=current_alpha,
-                    fps=fps_est,
-                    roi_polygon_px=camera_config.roi_polygon_px,
-                    source_size_wh=src_wh,
-                )
-            for sink in sinks:
-                sink.write_frame(canvas, frame_id=fid, timestamp_s=ts)
+            resolved_seq_label = "+".join(target_seq_ids)
+            degrader = (
+                WeatherDegrader(active_weather, seed=experiments_config.seed)
+                if (apply_weather_to_display and active_weather != "clean")
+                else None
+            )
+            raw_split = split_filter if gt_table is not None else None
+            per_seq_frames: list[tuple[str, list[tuple[int, float, list[Detection2D]]]]] = []
+            first_seq_ts: list[float] = []
+            for seq_id in target_seq_ids:
+                seq_rows = list(reader.iter_sequence_frames(seq_id, split=raw_split))
+                if seq_rows:
+                    if not first_seq_ts:
+                        first_seq_ts = [item[1] for item in seq_rows]
+                    per_seq_frames.append((seq_id, seq_rows))
 
-            if isinstance(unc_adapter, OnlineACIAdapter):
-                matches: tuple[MatchedPair, ...] = ()
-                if unc_adapter.engine.feedback_mode == "supervised_gt":
-                    gt_rec = gt_by_key.get((resolved_seq_id, fid))
-                    if gt_rec is not None:
-                        match_res = match_frame_predictions_to_gt(
-                            states,
-                            gt_rec.objects,
-                            match_gate_m=experiments_config.kinematics.match_gate_m,
+            output_fps = _infer_fps_from_timestamps(first_seq_ts, default_fps=10.0)
+            frame_step_s = 1.0 / output_fps
+            cached_meta: list[tuple[str, bool, int, float, float, list[Detection2D]]] = []
+            t0_clip: float | None = None
+            last_clip_ts = 0.0
+            stop_collect = False
+            for seq_id, seq_rows in per_seq_frames:
+                if stop_collect:
+                    break
+                offset_s = (
+                    0.0
+                    if t0_clip is None
+                    else (last_clip_ts + frame_step_s - seq_rows[0][1])
+                )
+                for local_idx, (fid, ts, dets) in enumerate(seq_rows):
+                    clip_ts = ts + offset_s
+                    if t0_clip is None:
+                        t0_clip = clip_ts
+                    if (clip_ts - t0_clip) > max_duration_s + 1e-6:
+                        stop_collect = True
+                        break
+                    if max_frames is not None and len(cached_meta) >= max_frames:
+                        stop_collect = True
+                        break
+                    cached_meta.append((seq_id, local_idx == 0, fid, ts, clip_ts, dets))
+                    last_clip_ts = clip_ts
+
+            def _iter_cached_frames(
+                items: list[tuple[str, bool, int, float, float, list[Detection2D]]] = cached_meta,
+                r_dirs: dict[str, Path] = roadside_dirs,
+                w_deg: WeatherDegrader | None = degrader,
+            ) -> Iterator[
+                tuple[str, bool, int, float, float, npt.NDArray[np.uint8] | None, list[Detection2D]]
+            ]:
+                for seq_id, is_seq_start, fid, ts, clip_ts, dets in items:
+                    r_dir = r_dirs.get(seq_id)
+                    frame_img: npt.NDArray[np.uint8] | None = None
+                    if r_dir is not None:
+                        img_path = r_dir / f"{fid:06d}_camera0.jpg"
+                        if img_path.is_file():
+                            bgr = cv2.imread(str(img_path))
+                            if bgr is not None:
+                                bgr_u8 = np.ascontiguousarray(bgr, dtype=np.uint8)
+                                frame_img = w_deg.apply_bgr(bgr_u8) if w_deg is not None else bgr_u8
+                    yield (seq_id, is_seq_start, fid, ts, clip_ts, frame_img, dets)
+
+            frame_iter = _iter_cached_frames()
+        elif video_path is not None:
+            video_meta = inspect_local_video(video_path)
+            resolved_seq_label = sequence_id if sequence_id is not None else video_meta.path.stem
+            output_fps = video_meta.fps
+            if active_live is None:
+                active_live = _create_live_detector(
+                    detector_model=detector_model,
+                    weights_path=weights_path,
+                    weather=weather,
+                    device=device or experiments_config.perception.device,
+                    conf_thresh=experiments_config.perception.conf_thresh,
+                    seed=experiments_config.seed,
+                )
+                owns_live_tracker = True
+
+            def _iter_video_stream(
+                v_path: Path = video_path,
+                live_det: Any = active_live,
+                seq_id: str = resolved_seq_label,
+            ) -> Iterator[
+                tuple[str, bool, int, float, float, npt.NDArray[np.uint8] | None, list[Detection2D]]
+            ]:
+                raw_frames = iter_local_video_frames(
+                    v_path,
+                    max_duration_s=max_duration_s,
+                    max_frames=max_frames,
+                )
+                if hasattr(live_det, "track_stream"):
+                    for idx_v, (fid, ts, display_img, dets) in enumerate(
+                        live_det.track_stream(
+                            seq_id,
+                            raw_frames,
+                            apply_weather=(weather != "clean"),
+                            return_degraded_display=apply_weather_to_display,
                         )
-                        matches = match_res.matches
-                _step_online_aci_causally(
-                    unc_adapter,
-                    sequence_id=resolved_seq_id,
-                    frame_id=fid,
-                    timestamp_s=ts,
-                    states=states,
-                    radii_details=radii_details,
-                    matching_matches=matches,
-                    tracker=tracker,
+                    ):
+                        yield (seq_id, idx_v == 0, fid, ts, ts, display_img, dets)
+                    return
+
+                for idx_v, (fid, ts, bgr_img) in enumerate(raw_frames):
+                    dets = live_det.track_frame(
+                        bgr_img,
+                        sequence_id=seq_id,
+                        frame_id=fid,
+                        timestamp_s=ts,
+                        apply_weather=(weather != "clean"),
+                    )
+                    display_img = (
+                        live_det.degrader.apply_bgr(bgr_img)
+                        if (apply_weather_to_display and weather != "clean")
+                        else bgr_img
+                    )
+                    yield (seq_id, idx_v == 0, fid, ts, ts, display_img, dets)
+
+            frame_iter = _iter_video_stream()
+        else:
+            assert raw_root is not None
+            if not roadside_dirs:
+                raise SchemaValidationError(
+                    f"No TruckV2X 'roadside/' scenarios found under '{raw_root}'."
                 )
-                final_alpha_t = unc_adapter.engine.alpha_t
+            target_seq_ids = _resolve_target_sequences(
+                sorted(roadside_dirs),
+                sequence_id=sequence_id,
+                sequence_ids=sequence_ids,
+                all_sequences=all_sequences,
+                source_desc=f"raw TruckV2X root '{raw_root}'",
+            )
+            resolved_seq_label = "+".join(target_seq_ids)
+            if active_live is None:
+                active_live = _create_live_detector(
+                    detector_model=detector_model,
+                    weights_path=weights_path,
+                    weather=weather,
+                    device=device or experiments_config.perception.device,
+                    conf_thresh=experiments_config.perception.conf_thresh,
+                    seed=experiments_config.seed,
+                )
+                owns_live_tracker = True
+            output_fps = 10.0
+
+            def _iter_raw_stream(
+                seqs: tuple[str, ...] = target_seq_ids,
+                r_dirs: dict[str, Path] = roadside_dirs,
+                live_det: Any = active_live,
+            ) -> Iterator[
+                tuple[str, bool, int, float, float, npt.NDArray[np.uint8] | None, list[Detection2D]]
+            ]:
+                t0_clip: float | None = None
+                last_clip_ts = 0.0
+                total_yielded = 0
+                frame_step_s = 1.0 / output_fps
+                use_stream = hasattr(live_det, "track_stream")
+                stop_all = False
+
+                for seq_idx, seq_id in enumerate(seqs):
+                    if stop_all:
+                        break
+                    if seq_idx > 0 and not use_stream:
+                        live_det.reset_sequence()
+                    allowed_fids: set[int] | None = None
+                    if gt_table is not None:
+                        allowed_fids = {fid for (seq, fid) in gt_by_key if seq == seq_id}
+                    offset_s: float | None = None
+                    seq_clip_ts: list[float] = []
+
+                    def _bounded_seq_frames(
+                        r_dir: Path = r_dirs[seq_id],
+                        fids_filter: set[int] | None = allowed_fids,
+                        ts_sink: list[float] = seq_clip_ts,
+                    ) -> Iterator[tuple[int, float, npt.NDArray[np.uint8]]]:
+                        nonlocal t0_clip, last_clip_ts, total_yielded, offset_s, stop_all
+                        for fid, ts, bgr_img in _iter_raw_sequence_frames(
+                            r_dir,
+                            allowed_frames=fids_filter,
+                        ):
+                            if offset_s is None:
+                                offset_s = (
+                                    0.0
+                                    if t0_clip is None
+                                    else (last_clip_ts + frame_step_s - ts)
+                                )
+                            clip_ts = ts + offset_s
+                            if t0_clip is None:
+                                t0_clip = clip_ts
+                            if (clip_ts - t0_clip) > max_duration_s + 1e-6:
+                                stop_all = True
+                                return
+                            if max_frames is not None and total_yielded >= max_frames:
+                                stop_all = True
+                                return
+                            total_yielded += 1
+                            last_clip_ts = clip_ts
+                            ts_sink.append(clip_ts)
+                            yield (fid, ts, bgr_img)
+
+                    if use_stream:
+                        for local_idx, (fid, ts, display_img, dets) in enumerate(
+                            live_det.track_stream(
+                                seq_id,
+                                _bounded_seq_frames(),
+                                apply_weather=(weather != "clean"),
+                                return_degraded_display=apply_weather_to_display,
+                            )
+                        ):
+                            yield (
+                                seq_id,
+                                local_idx == 0,
+                                fid,
+                                ts,
+                                seq_clip_ts[local_idx],
+                                display_img,
+                                dets,
+                            )
+                    else:
+                        for local_idx, (fid, ts, bgr_img) in enumerate(_bounded_seq_frames()):
+                            dets = live_det.track_frame(
+                                bgr_img,
+                                sequence_id=seq_id,
+                                frame_id=fid,
+                                timestamp_s=ts,
+                                apply_weather=(weather != "clean"),
+                            )
+                            display_img = (
+                                live_det.degrader.apply_bgr(bgr_img)
+                                if (apply_weather_to_display and weather != "clean")
+                                else bgr_img
+                            )
+                            yield (
+                                seq_id,
+                                local_idx == 0,
+                                fid,
+                                ts,
+                                seq_clip_ts[local_idx],
+                                display_img,
+                                dets,
+                            )
+
+            frame_iter = _iter_raw_stream()
+
+        first_item = next(frame_iter, None)
+        if first_item is None:
+            raise SchemaValidationError(
+                f"Zero frames available to visualize for sequence '{resolved_seq_label}'."
+            )
+        chained_iter = itertools.chain([first_item], frame_iter)
+
+        sinks: list[IVisualSink] = list(extra_sinks)
+        mp4_writer: HeadlessMP4Writer | None = None
+        preview_sink: MatplotlibPreviewSink | None = None
+        if output_video_path is not None:
+            mp4_writer = HeadlessMP4Writer(
+                output_video_path,
+                fps=output_fps,
+                max_duration_s=max_duration_s,
+                check_disk=check_disk,
+            )
+            sinks.append(mp4_writer)
+        if preview_dir is not None:
+            preview_sink = MatplotlibPreviewSink(preview_dir, check_disk=check_disk)
+            sinks.append(preview_sink)
+
+        bounds = camera_config.bev_bounds
+        x_abs_max_m = max(abs(bounds.x_min), abs(bounds.x_max))
+        pipeline_profiler = FrameLatencyProfiler()
+        render_profiler = FrameLatencyProfiler()
+        src_wh = (camera_config.image_width, camera_config.image_height)
+
+        tracker.reset()
+        unc_adapter.reset()
+        final_alpha_t: float | None = None
+        num_frames_rendered = 0
+
+        try:
+            for idx, (active_seq_id, is_seq_start, fid, ts, clip_ts, frame_img, dets) in enumerate(
+                chained_iter
+            ):
+                if is_seq_start and idx > 0:
+                    tracker.reset()
+                    unc_adapter.reset()
+
+                with pipeline_profiler.measure_frame():
+                    projected = project_detections_to_bev(
+                        dets,
+                        h_mat,
+                        image_height=camera_config.image_height,
+                        y_min_m=bounds.y_min,
+                        y_max_m=bounds.y_max,
+                        x_abs_max_m=x_abs_max_m,
+                        roi_polygon_px=camera_config.roi_polygon_px,
+                    )
+                    observations = [BEVObservation.from_projected_detection(p) for p in projected]
+                    raw_states = tracker.update_frame(active_seq_id, fid, ts, observations)
+                    states, radii_details = _apply_radii_with_details(unc_adapter, raw_states)
+                    eligible_states: list[BEVObjectState] = [
+                        st for st in states if not st.is_out_of_range and st.track_id >= 0
+                    ]
+                    conflicts = evaluate_frame_conflicts_from_config(
+                        eligible_states, experiments_config
+                    )
+
+                current_alpha = (
+                    unc_adapter.engine.alpha_t
+                    if isinstance(unc_adapter, OnlineACIAdapter)
+                    else None
+                )
+                avg_frame_ms = pipeline_profiler.latencies_ms[-1] + (
+                    render_profiler.latencies_ms[-1] if render_profiler.latencies_ms else 1.0
+                )
+                fps_est = min(999.9, 1000.0 / max(avg_frame_ms, 0.1))
+                with render_profiler.measure_frame():
+                    canvas = visualizer.render_frame(
+                        frame_bgr=frame_img,
+                        detections=dets,
+                        bev_states=states,
+                        conflicts=conflicts,
+                        variant=variant,
+                        weather=active_weather,
+                        frame_index=idx,
+                        alpha_t=current_alpha,
+                        fps=fps_est,
+                        roi_polygon_px=camera_config.roi_polygon_px,
+                        source_size_wh=src_wh,
+                    )
+                for sink in sinks:
+                    sink.write_frame(canvas, frame_id=idx, timestamp_s=clip_ts)
+
+                if isinstance(unc_adapter, OnlineACIAdapter):
+                    matches: tuple[MatchedPair, ...] = ()
+                    if unc_adapter.engine.feedback_mode == "supervised_gt":
+                        gt_rec = gt_by_key.get((active_seq_id, fid))
+                        if gt_rec is not None:
+                            match_res = match_frame_predictions_to_gt(
+                                states,
+                                gt_rec.objects,
+                                match_gate_m=experiments_config.kinematics.match_gate_m,
+                            )
+                            matches = match_res.matches
+                    _step_online_aci_causally(
+                        unc_adapter,
+                        sequence_id=active_seq_id,
+                        frame_id=fid,
+                        timestamp_s=ts,
+                        states=states,
+                        radii_details=radii_details,
+                        matching_matches=matches,
+                        tracker=tracker,
+                    )
+                    final_alpha_t = unc_adapter.engine.alpha_t
+                num_frames_rendered += 1
+        finally:
+            for sink in sinks:
+                sink.close()
     finally:
-        for sink in sinks:
-            sink.close()
         tracker.reset()
         unc_adapter.reset()
         if owns_live_tracker and active_live is not None:
@@ -527,8 +720,8 @@ def run_demo_visualizer(
     return DemoVisualizerSummary(
         variant=variant,
         weather=active_weather,
-        sequence_id=resolved_seq_id,
-        num_frames_rendered=len(frame_stream),
+        sequence_id=resolved_seq_label,
+        num_frames_rendered=num_frames_rendered,
         render_performance=render_profiler.summary(),
         pipeline_performance=pipeline_profiler.summary(),
         output_video_path=mp4_writer.output_path if mp4_writer is not None else None,
@@ -541,7 +734,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     """Build argument parser for ``scripts/06_demo_visualizer.py``."""
     parser = argparse.ArgumentParser(
         description=(
-            "Render headless 1280x720 Dual-Pane AURA-BEV visualization to MP4 (<=30s) "
+            "Render headless 1280x720 Dual-Pane AURA-BEV visualization to MP4 (<=120s) "
             "or Matplotlib preview snapshots."
         )
     )
@@ -579,7 +772,18 @@ def build_arg_parser() -> argparse.ArgumentParser:
         "--sequence-id",
         type=str,
         default=None,
-        help="Scenario/sequence ID to render (defaults to first found).",
+        help="Single scenario/sequence ID to render (defaults to first found).",
+    )
+    parser.add_argument(
+        "--sequence-ids",
+        nargs="+",
+        default=None,
+        help="Ordered list of scenario IDs to stitch into one continuous MP4 clip.",
+    )
+    parser.add_argument(
+        "--all-sequences",
+        action="store_true",
+        help="Stitch all discovered TruckV2X scenarios sequentially up to --max-duration-s.",
     )
     parser.add_argument(
         "--split",
@@ -660,7 +864,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
         "--output-video",
         type=Path,
         default=None,
-        help="Output MP4 clip path under outputs/videos/ (<= 30 s).",
+        help="Output MP4 clip path under outputs/videos/ (<= 120 s).",
     )
     parser.add_argument(
         "--preview-dir",
@@ -672,7 +876,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
         "--max-duration-s",
         type=float,
         default=DEFAULT_DEMO_MAX_DURATION_S,
-        help="Clip duration cap in seconds (must be <= 30.0 s, default: 20.0).",
+        help="Clip duration cap in seconds (must be <= 120.0 s, default: 20.0).",
     )
     parser.add_argument(
         "--max-frames",
@@ -719,6 +923,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         raw_root=args.raw_root,
         video_path=args.video,
         sequence_id=args.sequence_id,
+        sequence_ids=args.sequence_ids,
+        all_sequences=bool(args.all_sequences),
         split_filter=split_filter,
         weather=cast(WeatherScenario, args.weather),
         detector_model=cast(DetectorModelName, args.model),

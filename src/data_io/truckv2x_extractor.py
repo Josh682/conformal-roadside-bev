@@ -15,6 +15,7 @@ import os
 import posixpath
 import re
 import urllib.error
+import urllib.parse
 import urllib.request
 import zipfile
 from collections.abc import Collection, Sequence
@@ -67,11 +68,14 @@ def parse_truckv2x_member_path(
     member_name: str,
     *,
     default_split: str | None = None,
+    default_scenario_id: str | None = None,
     scenarios: Collection[str] | None = None,
     scenario_prefixes: Sequence[str] | None = None,
 ) -> TruckV2XMemberSpec | None:
     """Validate and filter a zip archive member path against TruckV2X roadside rules.
 
+    Supports both full split/scenario archives (``[split/]<scenario_id>/roadside/<file>``)
+    and per-scenario archives (``roadside/<file>`` when ``default_scenario_id`` is given).
     Returns ``None`` for directories, forbidden files (``.pcd``, ``cav/``,
     ``tractor/``, ``trailer/``, non-``camera0`` images), or out-of-filter scenarios.
     Raises :class:`SchemaValidationError` if a zip-slip path traversal or unsafe
@@ -118,14 +122,28 @@ def parse_truckv2x_member_path(
         return None
 
     # Expected tail: [..., <split>/]<scenario_id>/roadside/<filename>
-    if len(parts) < 3 or parts[-2] != "roadside":
+    # or per-scenario archive: roadside/<filename> (with default_scenario_id)
+    if len(parts) < 2 or parts[-2] != "roadside":
         return None
 
     filename = parts[-1]
     if not is_allowed_roadside_filename(filename):
         return None
 
-    scenario_id = parts[-3]
+    split_name: str | None = None
+    if len(parts) == 2:
+        if not default_scenario_id or not default_scenario_id.strip():
+            return None
+        scenario_id = default_scenario_id.strip()
+        if default_split is not None:
+            split_name = default_split
+    else:
+        scenario_id = parts[-3]
+        if len(parts) >= 4 and parts[-4].lower() in OFFICIAL_TRUCKV2X_SPLITS:
+            split_name = parts[-4].lower()
+        elif default_split is not None:
+            split_name = default_split
+
     if not scenario_id or scenario_id.lower() in (
         OFFICIAL_TRUCKV2X_SPLITS | FORBIDDEN_TRUCKV2X_AGENTS | {"roadside"}
     ):
@@ -137,12 +155,6 @@ def parse_truckv2x_member_path(
         scenario_id.startswith(prefix) for prefix in scenario_prefixes
     ):
         return None
-
-    split_name: str | None = None
-    if len(parts) >= 4 and parts[-4].lower() in OFFICIAL_TRUCKV2X_SPLITS:
-        split_name = parts[-4].lower()
-    elif default_split is not None:
-        split_name = default_split
 
     rel_out = (
         Path(split_name) / scenario_id / "roadside" / filename
@@ -198,6 +210,7 @@ def extract_roadside_from_zip_file(
     output_root: Path | str,
     *,
     default_split: str | None = None,
+    default_scenario_id: str | None = None,
     scenarios: Collection[str] | None = None,
     scenario_prefixes: Sequence[str] | None = None,
     overwrite: bool = True,
@@ -223,6 +236,7 @@ def extract_roadside_from_zip_file(
         spec = parse_truckv2x_member_path(
             info.filename,
             default_split=default_split,
+            default_scenario_id=default_scenario_id,
             scenarios=scenarios,
             scenario_prefixes=scenario_prefixes,
         )
@@ -265,6 +279,7 @@ def extract_roadside_from_zip(
     output_root: Path | str,
     *,
     default_split: str | None = None,
+    default_scenario_id: str | None = None,
     scenarios: Collection[str] | None = None,
     scenario_prefixes: Sequence[str] | None = None,
     overwrite: bool = True,
@@ -281,12 +296,16 @@ def extract_roadside_from_zip(
     archive_path = Path(zip_path)
     if not archive_path.is_file():
         raise FileNotFoundError(f"TruckV2X archive not found at '{archive_path}'.")
+    inferred_scenario = (
+        default_scenario_id if default_scenario_id is not None else archive_path.stem
+    )
 
     with zipfile.ZipFile(archive_path, mode="r") as zf:
         summary = extract_roadside_from_zip_file(
             zf,
             output_root,
             default_split=default_split,
+            default_scenario_id=inferred_scenario,
             scenarios=scenarios,
             scenario_prefixes=scenario_prefixes,
             overwrite=overwrite,
@@ -463,6 +482,7 @@ def extract_roadside_from_url(
     output_root: Path | str,
     *,
     default_split: str | None = None,
+    default_scenario_id: str | None = None,
     scenarios: Collection[str] | None = None,
     scenario_prefixes: Sequence[str] | None = None,
     overwrite: bool = True,
@@ -474,6 +494,11 @@ def extract_roadside_from_url(
     """Stream-extract ``roadside/`` files from a remote ``.zip`` URL via HTTP Range requests."""
     if check_disk:
         check_free_disk_space(output_root, min_free_gb=min_free_gb)
+    inferred_scenario = default_scenario_id
+    if inferred_scenario is None:
+        url_basename = posixpath.basename(urllib.parse.urlparse(url).path)
+        if url_basename:
+            inferred_scenario = Path(url_basename).stem or None
 
     with (
         HttpRangeFile(url, timeout_s=timeout_s) as remote_file,
@@ -483,6 +508,7 @@ def extract_roadside_from_url(
             zf,
             output_root,
             default_split=default_split,
+            default_scenario_id=inferred_scenario,
             scenarios=scenarios,
             scenario_prefixes=scenario_prefixes,
             overwrite=overwrite,

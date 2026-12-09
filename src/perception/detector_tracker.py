@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import gc
 import math
+from collections import deque
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -152,6 +153,58 @@ class _StreamingBGRSequenceLoader(LoadPilAndNumpy):
         self.count += 1
         self.frame = self.count
         return ([str(spec.image_path)], [degraded_bgr], [""])
+
+
+class _LazyBGRStreamLoader(LoadPilAndNumpy):
+    """Single-session lazy Ultralytics loader over an in-flight ``(fid, ts, bgr)`` iterator."""
+
+    def __init__(
+        self,
+        sequence_id: str,
+        frame_iter: Iterator[tuple[int, float, npt.NDArray[np.uint8]]],
+        *,
+        degrader: WeatherDegrader,
+        apply_weather: bool,
+        pending_meta: deque[
+            tuple[int, float, int, int, npt.NDArray[np.uint8], npt.NDArray[np.uint8]]
+        ],
+    ) -> None:
+        self._sequence_id = sequence_id
+        self._frame_iter = frame_iter
+        self._degrader = degrader
+        self._apply_weather = bool(apply_weather)
+        self._pending_meta = pending_meta
+        self._last_ts: float | None = None
+        self.paths = [f"{sequence_id}_stream"]
+        self.im0 = []
+        self.mode = "stream"
+        self.bs = 1
+        self.frames = 0
+        self.count = 0
+        self.frame = 0
+        self.source_type = SourceTypes(stream=True, screenshot=False, from_img=True, tensor=False)
+
+    def __len__(self) -> int:
+        return self.count
+
+    def __iter__(self) -> _LazyBGRStreamLoader:
+        return self
+
+    def __next__(self) -> tuple[list[str], list[npt.NDArray[np.uint8]], list[str]]:
+        fid, ts, raw_bgr = next(self._frame_iter)
+        if self._last_ts is not None and ts <= self._last_ts:
+            raise NonMonotonicTimestampError(
+                f"Non-monotonic timestamp in sequence '{self._sequence_id}': "
+                f"{ts} <= {self._last_ts}."
+            )
+        self._last_ts = float(ts)
+        raw_u8 = np.ascontiguousarray(raw_bgr, dtype=np.uint8)
+        input_bgr = self._degrader.apply_bgr(raw_u8) if self._apply_weather else raw_u8
+        h_img, w_img = int(input_bgr.shape[0]), int(input_bgr.shape[1])
+        self._pending_meta.append((fid, float(ts), w_img, h_img, raw_u8, input_bgr))
+        self.count += 1
+        self.frame = self.count
+        return ([f"{self._sequence_id}_{fid:06d}.jpg"], [input_bgr], [""])
 
 
 def _clear_mps_and_gc() -> None:
@@ -467,6 +520,54 @@ class LiveMPSDetectorTracker:
             image_width=w_img,
             image_height=h_img,
         )
+
+    def track_stream(
+        self,
+        sequence_id: str,
+        frame_iter: Iterator[tuple[int, float, npt.NDArray[np.uint8]]],
+        *,
+        apply_weather: bool = True,
+        return_degraded_display: bool = True,
+    ) -> Iterator[tuple[int, float, npt.NDArray[np.uint8], list[Detection2D]]]:
+        """Run one persistent YOLO11 + ByteTrack session across a lazy frame iterator.
+
+        Avoids re-initializing ``model.track()`` on every frame (eliminating per-frame
+        Ultralytics setup overhead and repeated deprecation warnings).
+        """
+        if not isinstance(sequence_id, str) or not sequence_id.strip():
+            raise SchemaValidationError("'sequence_id' must be a non-empty string.")
+        prev_seq = self._active_sequence_id
+        self.reset_sequence()
+        if prev_seq is not None and prev_seq != sequence_id:
+            self.degrader.reset()
+        self._active_sequence_id = sequence_id
+
+        pending_meta: deque[
+            tuple[int, float, int, int, npt.NDArray[np.uint8], npt.NDArray[np.uint8]]
+        ] = deque()
+        loader = _LazyBGRStreamLoader(
+            sequence_id,
+            frame_iter,
+            degrader=self.degrader,
+            apply_weather=apply_weather,
+            pending_meta=pending_meta,
+        )
+        try:
+            for result in self._run_track_stream(loader):
+                fid, ts, w_img, h_img, raw_u8, input_bgr = pending_meta.popleft()
+                self._last_timestamp_s = ts
+                dets = extract_detections_from_result(
+                    result,
+                    sequence_id=sequence_id,
+                    frame_id=fid,
+                    timestamp_s=ts,
+                    image_width=w_img,
+                    image_height=h_img,
+                )
+                display_img = input_bgr if (apply_weather and return_degraded_display) else raw_u8
+                yield (fid, ts, display_img, dets)
+        finally:
+            self.reset_sequence()
 
     def track_sequence(
         self,

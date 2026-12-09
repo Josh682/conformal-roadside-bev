@@ -75,15 +75,20 @@ def build_arg_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--extract-zip",
+        nargs="+",
         type=Path,
         default=None,
-        help="Optional local TruckV2X .zip archive to selectively extract roadside/ from first.",
+        help="Optional local TruckV2X .zip archive(s) to selectively extract roadside/ from.",
     )
     parser.add_argument(
         "--extract-url",
+        nargs="+",
         type=str,
         default=None,
-        help="Optional remote TruckV2X .zip URL to selectively stream via HTTP Range requests.",
+        help=(
+            "Optional remote TruckV2X .zip URL(s) to selectively stream via HTTP Range "
+            "requests (e.g. multiple scenario zips from XieTenghu1/TruckV2X)."
+        ),
     )
     parser.add_argument(
         "--extract-default-split",
@@ -119,34 +124,37 @@ def main(argv: Sequence[str] | None = None) -> int:
         raise ValueError("Provide at most one of --extract-zip or --extract-url.")
 
     if args.extract_zip is not None:
-        ext_summary = extract_roadside_from_zip(
-            args.extract_zip,
-            args.raw_root,
-            default_split=args.extract_default_split,
-            scenarios=scenarios_filter,
-            scenario_prefixes=prefix_filter,
-            delete_zip_after=bool(args.delete_zip_after),
-            check_disk=check_disk,
-        )
-        print(
-            f"[extract-zip] Extracted {ext_summary.extracted_files} roadside files "
-            f"({ext_summary.total_bytes_written / (1024 * 1024):.2f} MiB), "
-            f"skipped {ext_summary.skipped_files}, deleted_zip={ext_summary.deleted_zip}"
-        )
+        for zip_item in args.extract_zip:
+            ext_summary = extract_roadside_from_zip(
+                zip_item,
+                args.raw_root,
+                default_split=args.extract_default_split,
+                scenarios=scenarios_filter,
+                scenario_prefixes=prefix_filter,
+                delete_zip_after=bool(args.delete_zip_after),
+                check_disk=check_disk,
+            )
+            print(
+                f"[extract-zip] Extracted {ext_summary.extracted_files} roadside files "
+                f"from '{zip_item}' ({ext_summary.total_bytes_written / (1024 * 1024):.2f} MiB), "
+                f"scenarios={list(ext_summary.scenarios)}, skipped={ext_summary.skipped_files}, "
+                f"deleted_zip={ext_summary.deleted_zip}"
+            )
     elif args.extract_url is not None:
-        ext_summary = extract_roadside_from_url(
-            args.extract_url,
-            args.raw_root,
-            default_split=args.extract_default_split,
-            scenarios=scenarios_filter,
-            scenario_prefixes=prefix_filter,
-            check_disk=check_disk,
-        )
-        print(
-            f"[extract-url] Stream-extracted {ext_summary.extracted_files} roadside files "
-            f"({ext_summary.total_bytes_written / (1024 * 1024):.2f} MiB), "
-            f"skipped {ext_summary.skipped_files}"
-        )
+        for url_item in args.extract_url:
+            ext_summary = extract_roadside_from_url(
+                url_item,
+                args.raw_root,
+                default_split=args.extract_default_split,
+                scenarios=scenarios_filter,
+                scenario_prefixes=prefix_filter,
+                check_disk=check_disk,
+            )
+            print(
+                f"[extract-url] Stream-extracted {ext_summary.extracted_files} roadside files "
+                f"from '{url_item}' ({ext_summary.total_bytes_written / (1024 * 1024):.2f} MiB), "
+                f"scenarios={list(ext_summary.scenarios)}, skipped={ext_summary.skipped_files}"
+            )
 
     result = parse_truckv2x_dataset(
         args.raw_root,

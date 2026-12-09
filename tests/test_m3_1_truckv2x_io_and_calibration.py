@@ -681,3 +681,97 @@ def test_interactive_homography_calibrator_headless_clicks_undo_and_preview() ->
     # Reject out-of-image clicks
     with pytest.raises(SchemaValidationError, match="outside image"):
         session.add_point(805.0, 300.0)
+
+
+def test_per_scenario_flat_roadside_archive_and_multi_url_cli(tmp_path: Path) -> None:
+    """Supports HF per-scenario zips ('roadside/...') and multiple --extract-url args."""
+    assert parse_truckv2x_member_path("roadside/000000.yaml") is None
+    spec = parse_truckv2x_member_path(
+        "roadside/000000_camera0.jpg",
+        default_scenario_id="Town10_4",
+    )
+    assert spec is not None
+    assert spec.scenario_id == "Town10_4"
+    assert spec.rel_output_path == Path("Town10_4/roadside/000000_camera0.jpg")
+
+    cam_dict, ext_c2w = _make_truckv2x_camera_dicts(
+        cam_pos=(114.0, 21.0, 4.0), yaw_deg=180.0, pitch_deg=-30.0
+    )
+    wx, wy = _bev_to_world_xy(0.0, 18.0, ext_c2w)
+    obj_dict = {
+        "101": {
+            "type": "car",
+            "location": [wx, wy, 0.0],
+            "center": [0.0, 0.0, 0.8],
+            "extent": [2.2, 1.0, 0.8],
+            "angle": [0.0, 0.0, 0.0],
+            "speed": [0.0, 0.0, 0.0],
+        }
+    }
+    _, img_buf = cv2.imencode(".jpg", np.zeros((600, 800, 3), dtype=np.uint8))
+    jpg_bytes = img_buf.tobytes()
+
+    def _build_flat_zip_bytes() -> bytes:
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, mode="w") as zf:
+            for fid in range(150):
+                stem = f"{fid:06d}"
+                yaml_text = yaml.safe_dump(
+                    {"camera0": cam_dict, "object": obj_dict}, sort_keys=False
+                )
+                zf.writestr(f"roadside/{stem}.yaml", yaml_text)
+                zf.writestr(f"roadside/{stem}_camera0.jpg", jpg_bytes)
+            zf.writestr("roadside/000000.pcd", b"forbidden-pcd")
+            zf.writestr("tractor/000000.yaml", b"forbidden-tractor")
+        return buf.getvalue()
+
+    zip_a = _build_flat_zip_bytes()
+    zip_b = _build_flat_zip_bytes()
+    archives = {
+        "https://huggingface.co/datasets/XieTenghu1/TruckV2X/resolve/main/val/Town10_4.zip": zip_a,
+        "https://huggingface.co/datasets/XieTenghu1/TruckV2X/resolve/main/val/Town10_10.zip": zip_b,
+    }
+
+    def _fake_urlopen(req: Any, timeout: float = 30.0) -> _MockHttpResponse:
+        del timeout
+        data = archives[req.full_url]
+        total = len(data)
+        if req.get_method() == "HEAD":
+            return _MockHttpResponse(
+                200,
+                {"Content-Length": str(total), "Accept-Ranges": "bytes"},
+                b"",
+            )
+        range_hdr = req.get_header("Range")
+        start_s, end_s = range_hdr.removeprefix("bytes=").split("-", 1)
+        start = int(start_s)
+        end = min(int(end_s), total - 1) if end_s else total - 1
+        chunk = data[start : end + 1]
+        return _MockHttpResponse(
+            206,
+            {"Content-Range": f"bytes {start}-{end}/{total}", "Content-Length": str(len(chunk))},
+            chunk,
+        )
+
+    raw_dir = tmp_path / "raw_multi"
+    out_parquet = tmp_path / "gt_multi.parquet"
+    with patch("src.data_io.truckv2x_extractor.urllib.request.urlopen", side_effect=_fake_urlopen):
+        rc = cli_parse.main(
+            [
+                "--raw-root",
+                str(raw_dir),
+                "--extract-url",
+                "https://huggingface.co/datasets/XieTenghu1/TruckV2X/resolve/main/val/Town10_4.zip",
+                "https://huggingface.co/datasets/XieTenghu1/TruckV2X/resolve/main/val/Town10_10.zip",
+                "--output",
+                str(out_parquet),
+                "--no-check-disk",
+            ]
+        )
+    assert rc == 0
+    assert (raw_dir / "Town10_4/roadside/000000_camera0.jpg").is_file()
+    assert (raw_dir / "Town10_10/roadside/000000_camera0.jpg").is_file()
+    assert find_forbidden_truckv2x_files(raw_dir) == []
+    tbl = read_gt_bev_parquet(out_parquet)
+    assert sorted(set(tbl["sequence_id"].to_pylist())) == ["Town10_10", "Town10_4"]
+    assert tbl.num_rows == 180  # 2 * (150 - 60)

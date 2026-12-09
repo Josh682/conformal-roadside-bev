@@ -16,6 +16,7 @@ from scripts.validate_baseline_m0_m1 import build_projected_clean_cache_table
 from src.config import CameraConfig, ExperimentsConfig, load_camera_config, load_experiments_config
 from src.contracts import BEVObjectState, ConflictPairResult, Detection2D
 from src.data_io.parquet_schema import (
+    coerce_det_cache_table,
     coerce_gt_bev_table,
     read_gt_bev_parquet,
     write_det_cache_parquet,
@@ -273,9 +274,17 @@ def test_headless_mp4_writer_and_matplotlib_preview_sink(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Enforces <= 30 s MP4 duration cap, SSD check, atomic output, and BGR->RGB previews."""
+    """Enforces <= 120 s MP4 duration cap, SSD check, atomic output, and BGR->RGB previews."""
+    with HeadlessMP4Writer(
+        tmp_path / "valid_120s.mp4",
+        fps=10.0,
+        max_duration_s=120.0,
+        check_disk=False,
+    ) as long_writer:
+        assert long_writer.max_frames == 1200
+
     with pytest.raises(SchemaValidationError, match="max_duration_s"):
-        HeadlessMP4Writer(tmp_path / "too_long.mp4", max_duration_s=31.0, check_disk=False)
+        HeadlessMP4Writer(tmp_path / "too_long.mp4", max_duration_s=121.0, check_disk=False)
 
     FakeUsage = namedtuple("FakeUsage", ["total", "used", "free"])
     monkeypatch.setattr(
@@ -531,3 +540,91 @@ def test_demo_visualizer_cli_stale_lock_and_town10_9_replay(
         )
         assert rc_t10 == 0
         assert t10_mp4.is_file() and t10_mp4.stat().st_size > 1000
+
+
+def test_demo_visualizer_stitches_multiple_scenarios_up_to_120s(tmp_path: Path) -> None:
+    """Combines 3+ TruckV2X sequences sequentially with tracker reset and >30s duration."""
+    cam_cfg, exp_cfg, h_mat = _load_configs()
+    h_path = tmp_path / "homography_H.npy"
+    np.save(h_path, h_mat)
+    h_inv = np.linalg.inv(h_mat)
+
+    px_h = h_inv @ np.array([0.0, 18.0, 1.0], dtype=np.float64)
+    u = float(px_h[0] / px_h[2])
+    v = float(px_h[1] / px_h[2])
+
+    det_rows = []
+    for seq_name in ("Town10_9", "Town10_4", "Town10_10"):
+        for fid in range(150):  # 15.0 s per sequence -> 45.0 s combined (> 30 s)
+            det_rows.append(
+                {
+                    "sequence_id": seq_name,
+                    "frame_id": fid,
+                    "timestamp_s": fid * 0.1,
+                    "track_id": 1,
+                    "cls_id": 2,
+                    "conf": 0.92,
+                    "x1": max(0.0, u - 25.0),
+                    "y1": max(0.0, v - 40.0),
+                    "x2": min(float(cam_cfg.image_width), u + 25.0),
+                    "y2": min(float(cam_cfg.image_height), v),
+                    "is_truncated": False,
+                }
+            )
+    det_path = tmp_path / "det_cache_yolo11s_clean.parquet"
+    det_tbl = coerce_det_cache_table(pd.DataFrame(det_rows))
+    write_det_cache_parquet(
+        det_path,
+        det_tbl,
+        image_width=cam_cfg.image_width,
+        image_height=cam_cfg.image_height,
+        check_disk=False,
+    )
+
+    out_mp4 = tmp_path / "combined_45s.mp4"
+    summary = demo_cli.run_demo_visualizer(
+        variant="M1",
+        det_cache_path=det_path,
+        homography_path=h_path,
+        camera_config=cam_cfg,
+        experiments_config=exp_cfg,
+        sequence_ids=["Town10_9", "Town10_4", "Town10_10"],
+        output_video_path=out_mp4,
+        max_duration_s=120.0,
+        check_disk=False,
+    )
+    assert summary.sequence_id == "Town10_9+Town10_4+Town10_10"
+    assert summary.num_frames_rendered == 450
+    assert out_mp4.is_file()
+
+    cap = cv2.VideoCapture(str(out_mp4))
+    try:
+        assert cap.isOpened()
+        assert round(cap.get(cv2.CAP_PROP_FRAME_COUNT)) == 450
+    finally:
+        cap.release()
+
+    # Verify --all-sequences + --max-duration-s caps cleanly across boundaries
+    capped_mp4 = tmp_path / "capped_20s.mp4"
+    rc = demo_cli.main(
+        [
+            "--mode",
+            "M1",
+            "--det-cache",
+            str(det_path),
+            "--homography",
+            str(h_path),
+            "--all-sequences",
+            "--max-duration-s",
+            "20.0",
+            "--output-video",
+            str(capped_mp4),
+            "--no-check-disk",
+        ]
+    )
+    assert rc == 0
+    cap2 = cv2.VideoCapture(str(capped_mp4))
+    try:
+        assert round(cap2.get(cv2.CAP_PROP_FRAME_COUNT)) == 200
+    finally:
+        cap2.release()
