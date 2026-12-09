@@ -2,6 +2,16 @@
 
 from __future__ import annotations
 
+from src.evaluation.ablation import (
+    CALIBRATED_VARIANTS,
+    AblationExperimentEntry,
+    AblationSuiteResult,
+    format_ablation_summary_csv,
+    format_aci_trace_csv,
+    plot_aci_alpha_trajectory,
+    plot_coverage_by_zone,
+    run_ablation_suite,
+)
 from src.evaluation.metrics import (
     DEFAULT_GT_CONFLICT_CLEARANCE_M,
     DEFAULT_GT_CONFLICT_TTC_S,
@@ -36,6 +46,7 @@ from src.evaluation.metrics import (
 )
 from src.evaluation.pipeline import (
     DETERMINISTIC_VARIANTS,
+    AblationRunResult,
     BaselineComparisonAudit,
     BaselineRunResult,
     DeterministicVariant,
@@ -46,11 +57,13 @@ from src.evaluation.pipeline import (
     audit_m0_vs_m1_baseline,
     format_baseline_audit_csv,
     load_gt_bev_by_frame,
+    run_ablation_variant,
     run_deterministic_variant,
     write_baseline_audit_csv,
 )
 
 __all__ = [
+    "CALIBRATED_VARIANTS",
     "DEFAULT_GT_CONFLICT_CLEARANCE_M",
     "DEFAULT_GT_CONFLICT_TTC_S",
     "DEPTH_ZONE_NAMES",
@@ -58,6 +71,9 @@ __all__ = [
     "FAR_ZONE_MAX_M",
     "MID_ZONE_MAX_M",
     "NEAR_ZONE_MAX_M",
+    "AblationExperimentEntry",
+    "AblationRunResult",
+    "AblationSuiteResult",
     "BaselineComparisonAudit",
     "BaselineRunResult",
     "DepthZone",
@@ -88,9 +104,15 @@ __all__ = [
     "evaluate_position_and_uncertainty",
     "evaluate_safety_metrics",
     "extract_gt_conflict_events",
+    "format_ablation_summary_csv",
+    "format_aci_trace_csv",
     "format_baseline_audit_csv",
     "get_peak_rss_mb",
     "load_gt_bev_by_frame",
+    "plot_aci_alpha_trajectory",
+    "plot_coverage_by_zone",
+    "run_ablation_suite",
+    "run_ablation_variant",
     "run_deterministic_variant",
     "summarize_frame_latencies",
     "write_baseline_audit_csv",

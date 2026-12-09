@@ -284,6 +284,7 @@ class BEVKalmanTrack:
         self.last_r_x_m = float(r_x_m)
         self.last_r_y_m = float(r_y_m)
         self.missed_frames: int = 0
+        self.total_updates: int = 1
         self.has_velocity_estimate: bool = False
         self.vx_ms: float = 0.0
         self.vy_ms: float = 0.0
@@ -440,6 +441,7 @@ class BEVKalmanTrack:
             s_diag = (float(s_mat[0, 0]), float(s_mat[1, 1]))
 
         self.missed_frames = 0
+        self.total_updates += 1
         self.last_timestamp_s = t_now
         self.last_seen_timestamp_s = t_now
         self.last_seen_xy = (x_meas, y_meas)
@@ -551,6 +553,7 @@ class BEVKinematicTracker:
         self.process_accel_std_ms2 = float(process_accel_std_ms2)
 
         self._tracks: dict[int, BEVKalmanTrack] = {}
+        self._last_steps: dict[int, tuple[KalmanStepResult, int]] = {}
         self._active_sequence_id: str | None = None
         self._last_timestamp_s: float | None = None
 
@@ -583,8 +586,14 @@ class BEVKinematicTracker:
     def reset(self) -> None:
         """Clear all active Kalman tracks and timestamp state."""
         self._tracks.clear()
+        self._last_steps.clear()
         self._active_sequence_id = None
         self._last_timestamp_s = None
+
+    @property
+    def last_kalman_steps(self) -> dict[int, tuple[KalmanStepResult, int]]:
+        """Return mapping ``track_id -> (KalmanStepResult, total_updates)`` for last frame."""
+        return dict(self._last_steps)
 
     @property
     def active_sequence_id(self) -> str | None:
@@ -629,6 +638,7 @@ class BEVKinematicTracker:
                 f"prev={self._last_timestamp_s}, curr={t_now}."
             )
 
+        self._last_steps.clear()
         seen_track_ids: set[int] = set()
         for obs in observations:
             if obs.sequence_id != sequence_id or obs.frame_id != frame_id:
@@ -747,6 +757,7 @@ class BEVKinematicTracker:
                 if track.is_expired(t_now):
                     del self._tracks[obs.track_id]
                     continue
+                self._last_steps[track.track_id] = (step, track.total_updates)
                 emitted.append(
                     BEVObjectState(
                         sequence_id=sequence_id,
