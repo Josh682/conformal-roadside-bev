@@ -39,6 +39,7 @@ from src.geometry.homography import (
     save_homography,
 )
 from src.infra import atomic_write_text, compute_file_sha256
+from src.perception.video_source import extract_video_reference_frame
 
 BevPromptFn = Callable[[int, tuple[float, float]], tuple[float, float]]
 
@@ -397,6 +398,21 @@ def build_arg_parser() -> argparse.ArgumentParser:
         help="Reference frame image path (e.g. roadside/000000_camera0.jpg) for --interactive.",
     )
     parser.add_argument(
+        "--video",
+        type=Path,
+        default=None,
+        help=(
+            "Optional local static video (< 500 MB) to extract frame "
+            "--frame-index for --interactive."
+        ),
+    )
+    parser.add_argument(
+        "--frame-index",
+        type=int,
+        default=0,
+        help="Zero-based frame index extracted when using --video --interactive (default: 0).",
+    )
+    parser.add_argument(
         "--bev-points",
         type=Path,
         default=None,
@@ -434,14 +450,21 @@ def main(argv: Sequence[str] | None = None) -> int:
         raise FileNotFoundError(f"Camera config file not found: '{args.config}'.")
 
     if args.interactive:
-        if args.image is None or not args.image.is_file():
-            raise FileNotFoundError(
-                f"--interactive requires a valid --image path, got '{args.image}'."
+        if args.video is not None:
+            rgb = extract_video_reference_frame(
+                args.video,
+                frame_index=int(args.frame_index),
             )
-        bgr = cv2.imread(str(args.image))
-        if bgr is None:
-            raise ValueError(f"Failed to read image at '{args.image}'.")
-        rgb = np.ascontiguousarray(cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB), dtype=np.uint8)
+        else:
+            if args.image is None or not args.image.is_file():
+                raise FileNotFoundError(
+                    "--interactive requires a valid --image or --video path, "
+                    f"got image='{args.image}'."
+                )
+            bgr = cv2.imread(str(args.image))
+            if bgr is None:
+                raise ValueError(f"Failed to read image at '{args.image}'.")
+            rgb = np.ascontiguousarray(cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB), dtype=np.uint8)
 
         bev_targets: list[tuple[float, float]] | None = None
         if args.bev_points is not None:
