@@ -1,0 +1,43 @@
+seed: 42
+
+split_ratios:
+  dev: 0.30
+  cal: 0.35
+  test: 0.35
+
+buffer_gap_frames: 30
+
+perception:
+  models:
+    - yolo11n
+    - yolo11s
+  weathers:
+    - clean
+    - rain
+    - fog
+    - night
+  device: mps
+  conf_thresh: 0.25
+
+kinematics:
+  window_size_k: 5
+  v_max_ms: 42.0
+  a_max_ms2: 15.0
+  max_coast_frames: 5
+  spatial_gate_m: 30.0
+  min_rel_speed_ms: 0.1
+  match_gate_m: 3.0
+
+uncertainty:
+  alpha: 0.10
+  sigma_floor_m: 0.05
+  truncation_inflation: 1.50
+  aci_gamma: 0.01
+  alpha_min: 0.005
+  alpha_max: 0.50
+  r_y_high_unc_m: 4.0
+
+risk_thresholds:
+  ttc_critical_s: 1.5
+  ttc_warning_s: 3.0
+  max_ttc_width_s: 4.0
