@@ -21,7 +21,7 @@ Dokumen pelacak eksekusi dinamis (**Tier 3**). Setiap sesi kerja agen wajib memi
   * Referensi: `docs/ARCHITECTURE.md`, `docs/specs/04-contracts-config-and-evaluation.md`
 
 * `[x]` **M1.3 — Konfigurasi Kamera & Eksperimen YAML + Validator Skema Parquet**
-  * Buat `configs/camera_tumtraf.yaml`, `configs/experiments.yaml`, serta validator skema PyArrow untuk `gt_bev.parquet` dan `det_cache_{model}_{weather}.parquet` (termasuk validasi *composite key* `(sequence_id, frame_id)` dan larangan kebocoran label `"buffer"`).
+  * Buat `configs/camera_tumtraf.yaml` *(konfigurasi awal Stage 1 sebelum migrasi ke `configs/camera_truckv2x.yaml` pada M3.1)*, `configs/experiments.yaml`, serta validator skema PyArrow untuk `gt_bev.parquet` dan `det_cache_{model}_{weather}.parquet` (termasuk validasi *composite key* `(sequence_id, frame_id)` dan larangan kebocoran label `"buffer"`).
   * Referensi: `docs/specs/01-data-schema-and-caching.md`, `docs/specs/04-contracts-config-and-evaluation.md`
 
 ---
@@ -48,18 +48,19 @@ Dokumen pelacak eksekusi dinamis (**Tier 3**). Setiap sesi kerja agen wajib memi
 ---
 
 ## Stage 3: Dataset I/O, MPS Perception Cache, & Deterministic Baseline
-*Tujuan: Menghubungkan mesin domain terverifikasi dengan dataset TUMTraf dan akselerator Apple M1 MPS melalui Decoupled Parquet Caching.*
+*Tujuan: Menghubungkan mesin domain terverifikasi dengan dataset TruckV2X (`XieTenghu1/TruckV2X`, kamera statis RSU `roadside/*_camera0.jpg` 800x600 @ 10 Hz) dan akselerator Apple M1 MPS melalui Decoupled Parquet Caching.*
 
-* `[ ]` **M3.1 — Parser Dataset 3D TUMTraf & Kalibrasi Homography CLI**
-  * Implementasikan `src/data_io/tumtraf_parser.py`, `scripts/01_parse_dataset.py` (normalisasi 6 kelas COCO, split kronologis 30/35/35 dengan pembuangan 30-frame buffer), dan `scripts/02_calibrate_homography.py` (mendukung input YAML maupun klik titik via `matplotlib`).
-  * Referensi: `docs/specs/01-data-schema-and-caching.md`, `docs/specs/02-geometry-and-kinematics.md`, `docs/DESIGN_SYSTEM.md`
+* `[x]` **M3.1 — Migrasi Kontrak TruckV2X, Ekstraksi Selektif `roadside/`, Parser YAML 3D, & Kalibrasi Homography CLI**
+  * Migrasi konfigurasi & konstanta Stage 1 ke TruckV2X: ganti `configs/camera_tumtraf.yaml` $\rightarrow$ `configs/camera_truckv2x.yaml` (`800x600`, FOV $120^\circ$, $f_x=f_y=230.94$, $c_x=400$, $c_y=300$, ROI di atas tiang RSU, GCP jalan datar), perbarui default `load_camera_config()` di `src/config.py`, ganti `TUMTRAF_TO_COCO_CLASS` $\rightarrow$ `TRUCKV2X_TO_COCO_CLASS` di `src/contracts.py` (`pedestrian`, `bicycle`, `car`, `van`, `motorcycle`, `bus`/`Bus`, `truck`, `ego_tractor`, `ego_trailer`), dan perbarui test terkait.
+  * Implementasikan utilitas ekstraksi selektif `roadside/*_camera0.jpg` + `roadside/*.yaml` (tanpa `.pcd`, `cav/`, `tractor/`, `trailer/`), `src/data_io/truckv2x_parser.py` (konversi world CARLA $\rightarrow$ BEV horizontal RSU, koreksi offset `center` untuk `ego_trailer`, filter objek depan/FOV kamera, `timestamp_s = frame_id * 0.1`, dukungan split kronologis 30/35/35 + 30-frame buffer serta mode lintas-skenario `train/val/test`), `scripts/01_parse_dataset.py`, dan `scripts/02_calibrate_homography.py` (mendukung input YAML maupun klik titik via `matplotlib`).
+  * Referensi: `docs/specs/01-data-schema-and-caching.md`, `docs/specs/02-geometry-and-kinematics.md`, `docs/specs/04-contracts-config-and-evaluation.md`, `docs/DESIGN_SYSTEM.md`
 
 * `[ ]` **M3.2 — Degradasi Cuaca In-Memory & Perception Cache Runner di Apple M1 MPS**
-  * Implementasikan `src/data_io/degradation.py` (`clean`, `rain`, `fog`, `night` di RAM via `albumentations`) serta `src/perception/detector_tracker.py` dan `scripts/03_run_perception_cache.py` (`yolo11n.pt`/`yolo11s.pt` + ByteTrack, `device="mps"`, `float32`, `stream=True`, reset tracker & `torch.mps.empty_cache()` per `sequence_id`).
+  * Implementasikan `src/data_io/degradation.py` (`clean`, `rain`, `fog`, `night` di RAM via `albumentations`) serta `src/perception/detector_tracker.py` dan `scripts/03_run_perception_cache.py` (`yolo11n.pt`/`yolo11s.pt` + ByteTrack pada `roadside/*_camera0.jpg` `800x600`, `device="mps"`, `float32`, `stream=True`, reset tracker & `torch.mps.empty_cache()` per `sequence_id`).
   * Referensi: `docs/ARCHITECTURE.md`, `docs/specs/01-data-schema-and-caching.md`
 
 * `[ ]` **M3.3 — Validasi End-to-End Baseline Deterministik (`M0` & `M1`) & Tag `v0.2.0-baseline-m0-m1`**
-  * Verifikasi pipeline deterministik `M0` dan `M1` pada cache TUMTraf `clean`, audit penurunan galat kecepatan akibat Kalman + *sliding window*, dan kunci *annotated Git tag* `v0.2.0-baseline-m0-m1`.
+  * Verifikasi pipeline deterministik `M0` dan `M1` pada cache TruckV2X `clean` (misal subset skenario datar `Town10_*`), audit penurunan galat kecepatan akibat Kalman + *sliding window* pada laju `10 Hz`, dan kunci *annotated Git tag* `v0.2.0-baseline-m0-m1`.
   * Referensi: `docs/ARCHITECTURE.md`, `docs/specs/02-geometry-and-kinematics.md`, `docs/specs/04-contracts-config-and-evaluation.md`
 
 ---
@@ -72,7 +73,7 @@ Dokumen pelacak eksekusi dinamis (**Tier 3**). Setiap sesi kerja agen wajib memi
   * Referensi: `docs/specs/01-data-schema-and-caching.md`, `docs/specs/03-uncertainty-cp-and-aci.md`
 
 * `[ ]` **M4.2 — Orkestrator Ablasi Penuh (`05_run_ablation.py`) & Ekspor Tabel/Grafik Paper**
-  * Bangun `scripts/05_run_ablation.py` untuk mengevaluasi `M0`–`M4` pada `split == "test"` di ke-4 kondisi cuaca (`clean`, `rain`, `fog`, `night`), menyematkan `git rev-parse --short HEAD` ke `outputs/tables/*.csv`, dan men-*generate* grafik cakupan per zona serta kurva adaptasi $\alpha_t$ ke `outputs/figures/`.
+  * Bangun `scripts/05_run_ablation.py` untuk mengevaluasi `M0`–`M4` pada `split == "test"` di ke-4 kondisi cuaca (`clean`, `rain`, `fog`, `night`) pada dataset TruckV2X, menyematkan `git rev-parse --short HEAD` ke `outputs/tables/*.csv`, dan men-*generate* grafik cakupan per zona serta kurva adaptasi $\alpha_t$ ke `outputs/figures/`.
   * Referensi: `docs/ARCHITECTURE.md`, `docs/specs/03-uncertainty-cp-and-aci.md`, `docs/specs/04-contracts-config-and-evaluation.md`
 
 ---
@@ -81,7 +82,7 @@ Dokumen pelacak eksekusi dinamis (**Tier 3**). Setiap sesi kerja agen wajib memi
 *Tujuan: Menyajikan dashboard visualisasi siap-sidang dan merampungkan paket eksperimen yang reproducible.*
 
 * `[ ]` **M5.1 — Offscreen Dual-Pane Visualizer (`06_demo_visualizer.py`)**
-  * Implementasikan renderer kanvas BGR `1280x720` (Panel Kiri 60% CCTV + titik kontak *bottom-center* + poligon ROI; Panel Kanan 40% Grid BEV 5m + elips $(r_X, r_Y)$ + vektor $\vec{v}$ + garis CPA berkedip; Header/Footer HUD) dengan dukungan ekspor klip MP4 terbaik (15–30 detik) dan preview `matplotlib`.
+  * Implementasikan renderer kanvas BGR `1280x720` (Panel Kiri 60% `768x592` dengan letterbox/scale presisi untuk `800x600` TruckV2X & `1080p` lokal + titik kontak *bottom-center* + poligon ROI; Panel Kanan 40% Grid BEV 5m + elips $(r_X, r_Y)$ + vektor $\vec{v}$ + garis CPA berkedip; Header/Footer HUD) dengan dukungan ekspor klip MP4 terbaik (15–30 detik) dan preview `matplotlib`.
   * Referensi: `docs/DESIGN_SYSTEM.md`, `docs/ARCHITECTURE.md`
 
 * `[ ]` **M5.2 — Dukungan Studi Kasus Video Lokal Indonesia & Final Reproducibility Audit (`v1.0.0-proposal-ready`)**
