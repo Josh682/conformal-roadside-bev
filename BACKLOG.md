@@ -59,7 +59,7 @@ Dokumen pelacak eksekusi dinamis (**Tier 3**). Setiap sesi kerja agen wajib memi
   * Implementasikan `src/data_io/degradation.py` (`clean`, `rain`, `fog`, `night` di RAM via `albumentations`) serta `src/perception/detector_tracker.py` dan `scripts/03_run_perception_cache.py` (`yolo11n.pt`/`yolo11s.pt` + ByteTrack pada `roadside/*_camera0.jpg` `800x600`, `device="mps"`, `float32`, `stream=True`, reset tracker & `torch.mps.empty_cache()` per `sequence_id`).
   * Referensi: `docs/ARCHITECTURE.md`, `docs/specs/01-data-schema-and-caching.md`
 
-* `[ ]` **M3.3 — Validasi End-to-End Baseline Deterministik (`M0` & `M1`) & Tag `v0.2.0-baseline-m0-m1`**
+* `[x]` **M3.3 — Validasi End-to-End Baseline Deterministik (`M0` & `M1`) & Tag `v0.2.0-baseline-m0-m1`**
   * Verifikasi pipeline deterministik `M0` dan `M1` pada cache TruckV2X `clean` (misal subset skenario datar `Town10_*`), audit penurunan galat kecepatan akibat Kalman + *sliding window* pada laju `10 Hz`, dan kunci *annotated Git tag* `v0.2.0-baseline-m0-m1`.
   * Referensi: `docs/ARCHITECTURE.md`, `docs/specs/02-geometry-and-kinematics.md`, `docs/specs/04-contracts-config-and-evaluation.md`
 
