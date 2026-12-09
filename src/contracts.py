@@ -60,19 +60,26 @@ CANONICAL_CLASS_TO_COCO_ID: Final[Mapping[CanonicalClassName, int]] = MappingPro
     {name: cls_id for cls_id, name in COCO_TRAFFIC_CLASSES.items()}
 )
 
-TUMTRAF_TO_COCO_CLASS: Final[Mapping[str, CanonicalClassName]] = MappingProxyType(
+TRUCKV2X_TO_COCO_CLASS: Final[Mapping[str, CanonicalClassName]] = MappingProxyType(
     {
-        "PEDESTRIAN": "person",
-        "BICYCLE": "bicycle",
-        "CAR": "car",
-        "VAN": "car",
-        "MOTORCYCLE": "motorcycle",
-        "BUS": "bus",
-        "TRUCK": "truck",
-        "TRAILER": "truck",
-        "EMERGENCY_VEHICLE": "truck",
+        "pedestrian": "person",
+        "bicycle": "bicycle",
+        "car": "car",
+        "van": "car",
+        "motorcycle": "motorcycle",
+        "bus": "bus",
+        "truck": "truck",
+        "ego_tractor": "truck",
+        "ego_trailer": "truck",
     }
 )
+
+
+def normalize_truckv2x_class(raw_type: object) -> CanonicalClassName | None:
+    """Map a raw TruckV2X YAML ``object[*].type`` string to canonical COCO class or None."""
+    if not isinstance(raw_type, str):
+        return None
+    return TRUCKV2X_TO_COCO_CLASS.get(raw_type.strip().lower())
 
 CLASS_PHYSICAL_RADIUS_M: Final[Mapping[CanonicalClassName, float]] = MappingProxyType(
     {
@@ -517,7 +524,7 @@ __all__ = [
     "MIN_FREE_DISK_GB",
     "MIN_REL_SPEED_MS",
     "MIN_SIGMA_FLOOR_M",
-    "TUMTRAF_TO_COCO_CLASS",
+    "TRUCKV2X_TO_COCO_CLASS",
     "VALID_ABLATION_VARIANTS",
     "VALID_DETECTOR_MODELS",
     "VALID_RISK_STATUSES",
@@ -534,5 +541,6 @@ __all__ = [
     "SplitName",
     "WeatherScenario",
     "assert_calibration_split_allowed",
+    "normalize_truckv2x_class",
     "validate_split_label",
 ]

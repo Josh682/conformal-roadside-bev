@@ -163,11 +163,11 @@ def _det_table_from_rows(rows: list[dict[str, Any]]) -> pa.Table:
 
 
 def test_m1_3_yaml_configs_load_canonical_defaults() -> None:
-    cam = load_camera_config(PROJECT_ROOT / "configs" / "camera_tumtraf.yaml")
+    cam = load_camera_config()
     exp = load_experiments_config(PROJECT_ROOT / "configs" / "experiments.yaml")
 
-    assert cam.image_width == 1920
-    assert cam.image_height == 1200
+    assert cam.image_width == 800
+    assert cam.image_height == 600
     assert len(cam.ground_control_points) == 8
     assert cam.ransac_thresh_m == pytest.approx(0.15)
     assert cam.max_reproj_err_m == pytest.approx(0.25)
@@ -188,7 +188,7 @@ def test_m1_3_yaml_configs_load_canonical_defaults() -> None:
 
 
 def test_camera_config_boundaries_and_rejections(tmp_path: Path) -> None:
-    base = _load_raw_yaml("configs/camera_tumtraf.yaml")
+    base = _load_raw_yaml("configs/camera_truckv2x.yaml")
 
     # Boundary: exact minimum 6 non-collinear GCPs succeeds
     six_gcps = copy.deepcopy(base)
@@ -204,7 +204,7 @@ def test_camera_config_boundaries_and_rejections(tmp_path: Path) -> None:
     # Negative: collinear GCPs along X = 0
     collinear = copy.deepcopy(base)
     collinear["ground_control_points"] = [
-        {"px": [960.0, 450.0 + idx * 80.0], "bev_m": [0.0, 8.0 + idx * 5.0]}
+        {"px": [400.0, 210.0 + idx * 20.0], "bev_m": [0.0, 8.0 + idx * 5.0]}
         for idx in range(6)
     ]
     with pytest.raises(SchemaValidationError, match="collinear"):
@@ -212,7 +212,7 @@ def test_camera_config_boundaries_and_rejections(tmp_path: Path) -> None:
 
     # Negative: GCP outside image dimensions
     outside_img = copy.deepcopy(base)
-    outside_img["ground_control_points"][0]["px"] = [1921.0, 800.0]
+    outside_img["ground_control_points"][0]["px"] = [801.0, 300.0]
     with pytest.raises(SchemaValidationError, match="outside image"):
         CameraConfig.from_dict(outside_img)
 

@@ -174,13 +174,15 @@ def test_known_synthetic_planar_projection_and_uv_axis_order() -> None:
         assert swap_err > 1.0
 
 
-def test_canonical_tumtraf_camera_config_calibration_passes() -> None:
-    cam_cfg = load_camera_config(PROJECT_ROOT / "configs/camera_tumtraf.yaml")
+def test_canonical_truckv2x_camera_config_calibration_passes() -> None:
+    cam_cfg = load_camera_config()
     result = calibrate_homography_from_config(cam_cfg)
 
+    assert cam_cfg.image_width == 800
+    assert cam_cfg.image_height == 600
     assert result.tier == "PASS"
     assert result.num_inliers == len(cam_cfg.ground_control_points)
-    assert result.mean_reproj_error_m < 0.15
+    assert result.mean_reproj_error_m < 0.05
     assert result.condition_number <= 1e8
 
 
@@ -411,10 +413,11 @@ def test_truncation_heavy_occlusion_and_roi_flags() -> None:
     with pytest.raises(SchemaValidationError, match=r"Composite|same"):
         compute_truncation_flags([det_clean, det_other_frame], image_height=1200)
 
-    # ROI test
-    cam_cfg = load_camera_config(PROJECT_ROOT / "configs/camera_tumtraf.yaml")
-    assert is_point_in_roi(960.0, 800.0, cam_cfg.roi_polygon_px)
+    # ROI test for TruckV2X 800x600 (flat road above bottom RSU mounting dome)
+    cam_cfg = load_camera_config()
+    assert is_point_in_roi(400.0, 250.0, cam_cfg.roi_polygon_px)
     assert not is_point_in_roi(50.0, 50.0, cam_cfg.roi_polygon_px)
+    assert not is_point_in_roi(400.0, 520.0, cam_cfg.roi_polygon_px)
 
 
 def test_homography_module_forbids_full_frame_warping_and_imshow() -> None:

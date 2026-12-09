@@ -177,7 +177,7 @@ class GroundControlPoint:
 
 @dataclass(frozen=True, slots=True)
 class CameraConfig:
-    """Validated camera geometry and calibration config (configs/camera_tumtraf.yaml)."""
+    """Validated camera geometry and calibration config (configs/camera_truckv2x.yaml)."""
 
     image_width: int
     image_height: int
@@ -733,7 +733,7 @@ def _read_yaml_mapping(path: Path | str, config_label: str) -> Mapping[str, Any]
 
 
 def load_camera_config(
-    path: Path | str = Path("configs/camera_tumtraf.yaml"),
+    path: Path | str = Path("configs/camera_truckv2x.yaml"),
 ) -> CameraConfig:
     """Load and validate camera geometry configuration from YAML."""
     return CameraConfig.from_dict(_read_yaml_mapping(path, "CameraConfig"))

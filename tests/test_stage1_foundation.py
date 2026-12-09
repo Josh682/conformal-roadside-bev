@@ -23,12 +23,13 @@ from src.contracts import (
     DEFAULT_SEED,
     MIN_CAL_SAMPLES,
     MIN_SIGMA_FLOOR_M,
-    TUMTRAF_TO_COCO_CLASS,
+    TRUCKV2X_TO_COCO_CLASS,
     BEVObjectState,
     ConflictPairResult,
     CPCalibrationParams,
     Detection2D,
     assert_calibration_split_allowed,
+    normalize_truckv2x_class,
     validate_split_label,
 )
 from src.exceptions import (
@@ -429,11 +430,28 @@ def test_cp_calibration_params_and_split_leakage_guards() -> None:
     with pytest.raises(InsufficientCalibrationSamplesError):
         CPCalibrationParams.from_dict(small_cal)
 
-    # Immutable domain mapping tables check
+    # Immutable domain mapping tables check (TruckV2X -> COCO)
     assert set(COCO_TRAFFIC_CLASSES.values()) == set(CLASS_PHYSICAL_RADIUS_M.keys())
-    assert TUMTRAF_TO_COCO_CLASS["PEDESTRIAN"] == "person"
+    expected_truckv2x = {
+        "pedestrian": "person",
+        "bicycle": "bicycle",
+        "car": "car",
+        "van": "car",
+        "motorcycle": "motorcycle",
+        "bus": "bus",
+        "truck": "truck",
+        "ego_tractor": "truck",
+        "ego_trailer": "truck",
+    }
+    assert dict(TRUCKV2X_TO_COCO_CLASS) == expected_truckv2x
+    assert normalize_truckv2x_class("Bus") == "bus"
+    assert normalize_truckv2x_class("  ego_trailer ") == "truck"
+    assert normalize_truckv2x_class("ego_tractor") == "truck"
+    assert normalize_truckv2x_class("traffic_cone") is None
     with pytest.raises(TypeError):
         COCO_TRAFFIC_CLASSES[0] = "car"  # type: ignore[index]
+    with pytest.raises(TypeError):
+        TRUCKV2X_TO_COCO_CLASS["car"] = "bus"  # type: ignore[index]
 
 
 # ---------------------------------------------------------------------------

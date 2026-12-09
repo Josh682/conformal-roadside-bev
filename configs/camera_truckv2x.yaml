@@ -1,0 +1,40 @@
+# TruckV2X Roadside Unit (camera0) Geometry Configuration
+# Sensor: 800x600 RGB @ 10 Hz, Horizontal FOV 120 deg (fx=fy=230.9401, cx=400.0, cy=300.0)
+# Mount: height = 4.0 m above flat asphalt (Z=0), roll = 0 deg, pitch = -30 deg
+image_width: 800
+image_height: 600
+
+# Flat-road intersection ROI polygon above the bottom RSU mounting dome (v < 365 px)
+roi_polygon_px:
+  - [60.0, 365.0]
+  - [740.0, 365.0]
+  - [545.0, 192.0]
+  - [255.0, 192.0]
+
+# Pinhole-consistent flat-road ground control points (Z = 0 m) for TruckV2X camera0
+ground_control_points:
+  - px: [239.54, 314.89]
+    bev_m: [-5.0, 6.0]
+  - px: [560.46, 314.89]
+    bev_m: [5.0, 6.0]
+  - px: [250.91, 252.74]
+    bev_m: [-8.0, 12.0]
+  - px: [549.09, 252.74]
+    bev_m: [8.0, 12.0]
+  - px: [279.33, 217.33]
+    bev_m: [-11.0, 22.0]
+  - px: [520.67, 217.33]
+    bev_m: [11.0, 22.0]
+  - px: [307.38, 197.22]
+    bev_m: [-14.0, 38.0]
+  - px: [492.62, 197.22]
+    bev_m: [14.0, 38.0]
+
+ransac_thresh_m: 0.15
+max_reproj_err_m: 0.25
+
+bev_bounds:
+  x_min: -15.0
+  x_max: 15.0
+  y_min: 0.0
+  y_max: 45.0
