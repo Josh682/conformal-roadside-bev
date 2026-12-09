@@ -67,6 +67,7 @@ def build_projected_clean_cache_table(
     *,
     scenarios: set[str] | None = None,
     pixel_jitter_px: float = DEFAULT_PIXEL_JITTER_PX,
+    apply_jitter_splits: frozenset[str] = frozenset({"test"}),
     seed: int = 42,
     spike_frame_interval: int = 0,
     spike_shift_px: float = 0.0,
@@ -137,7 +138,7 @@ def build_projected_clean_cache_table(
                 if roundtrip.is_out_of_range or not roundtrip.in_roi:
                     continue
 
-                if record.split == "test" and pixel_jitter_px > 0.0:
+                if record.split in apply_jitter_splits and pixel_jitter_px > 0.0:
                     du = float(rng.normal(0.0, pixel_jitter_px)) + du_spike
                     dv = float(rng.normal(0.0, pixel_jitter_px * 0.6))
                 else:

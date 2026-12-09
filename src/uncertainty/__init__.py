@@ -2,6 +2,26 @@
 
 from __future__ import annotations
 
+from src.uncertainty.adapters import (
+    ACITraceEntry,
+    AdaptiveDistanceCP,
+    DeterministicVariant,
+    DeterministicZeroCP,
+    IUncertaintyModel,
+    OnlineACIAdapter,
+    SplitConformalCP,
+    create_uncertainty_adapter,
+)
+from src.uncertainty.calibration_pipeline import (
+    CALIBRATION_ALLOWED_SPLITS,
+    CalibrationSplitSamples,
+    CPCalibrationPipelineResult,
+    calibrate_homoscedastic_m2_from_samples,
+    collect_calibration_samples,
+    fit_scale_and_calibrate_from_samples,
+    run_cp_calibration_pipeline,
+    validate_no_test_in_calibration_splits,
+)
 from src.uncertainty.online_aci import (
     DEFAULT_ALPHA_MAX,
     DEFAULT_ALPHA_MIN,
@@ -44,6 +64,7 @@ from src.uncertainty.split_cp import (
 )
 
 __all__ = [
+    "CALIBRATION_ALLOWED_SPLITS",
     "DEFAULT_ACI_GAMMA",
     "DEFAULT_ALPHA",
     "DEFAULT_ALPHA_MAX",
@@ -56,28 +77,43 @@ __all__ = [
     "MIN_DEV_SAMPLES",
     "ACIFeedbackMode",
     "ACIFeedbackSample",
+    "ACITraceEntry",
     "ACIUpdateResult",
+    "AdaptiveDistanceCP",
+    "CPCalibrationPipelineResult",
     "CalibrationScoreBank",
+    "CalibrationSplitSamples",
+    "DeterministicVariant",
+    "DeterministicZeroCP",
+    "IUncertaintyModel",
     "LocalScaleModel",
+    "OnlineACIAdapter",
     "OnlineACIEngine",
     "PolyLossType",
     "SplitCPCalibrationOutput",
+    "SplitConformalCP",
     "UncertaintyRadii",
     "apply_radii_to_bev_state",
     "assert_cal_split_only",
     "assert_dev_split_only",
     "build_innovation_feedback_from_kalman",
     "build_supervised_feedback_from_matches",
+    "calibrate_homoscedastic_m2_from_samples",
     "calibrate_split_cp",
+    "collect_calibration_samples",
     "compute_conformal_quantile",
     "compute_finite_sample_level",
+    "create_uncertainty_adapter",
     "fit_local_scale_model",
     "fit_local_scale_polynomial",
+    "fit_scale_and_calibrate_from_samples",
     "load_cal_scores_npz",
     "load_cp_artifacts",
     "lookup_aci_quantile",
     "predict_uncertainty_radii",
     "predict_uncertainty_radii_batch",
+    "run_cp_calibration_pipeline",
     "save_cal_scores_npz",
     "save_cp_artifacts",
+    "validate_no_test_in_calibration_splits",
 ]

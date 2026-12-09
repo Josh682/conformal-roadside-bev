@@ -8,6 +8,7 @@ from src.data_io.degradation import (
     degrade_bgr_frame,
     degrade_rgb_frame,
 )
+from src.data_io.gt_index import GTFrameRecord, load_gt_bev_by_frame
 from src.data_io.parquet_schema import (
     DET_CACHE_ARROW_SCHEMA,
     GT_BEV_ARROW_SCHEMA,
@@ -69,6 +70,7 @@ __all__ = [
     "TRUCKV2X_DT_S",
     "TRUCKV2X_HZ",
     "ExtractionSummary",
+    "GTFrameRecord",
     "HttpRangeFile",
     "SplitMode",
     "TruckV2XMemberSpec",
@@ -91,6 +93,7 @@ __all__ = [
     "extract_roadside_from_zip_file",
     "find_forbidden_truckv2x_files",
     "is_allowed_roadside_filename",
+    "load_gt_bev_by_frame",
     "parse_det_cache_filename",
     "parse_frame_id_from_yaml_path",
     "parse_truckv2x_dataset",

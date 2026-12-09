@@ -16,6 +16,7 @@ import os
 import random
 import re
 import shutil
+import subprocess
 import tempfile
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
@@ -273,6 +274,25 @@ def verify_artifact_sha256(
     return actual
 
 
+def resolve_git_short_commit(cwd: Path | str | None = None) -> str:
+    """Return ``git rev-parse --short HEAD`` or ``'unknown'`` outside a Git checkout."""
+    try:
+        completed = subprocess.run(
+            ["git", "rev-parse", "--short", "HEAD"],
+            cwd=str(cwd) if cwd is not None else None,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=5,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return "unknown"
+    commit = completed.stdout.strip()
+    if completed.returncode == 0 and commit:
+        return commit
+    return "unknown"
+
+
 __all__ = [
     "atomic_temp_path",
     "atomic_write_bytes",
@@ -283,5 +303,6 @@ __all__ = [
     "compute_file_sha256",
     "lock_random_seed",
     "resolve_existing_ancestor",
+    "resolve_git_short_commit",
     "verify_artifact_sha256",
 ]
